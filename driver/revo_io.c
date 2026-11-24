@@ -257,11 +257,18 @@ static enum revo_sb_status revo_meta_read_one(struct revo_member *m,
 					      struct page *page,
 					      struct revo_sb_info *info)
 {
+	enum revo_sb_status st;
+
 	if (sector + REVO_SB_SECTORS > m->dev_sectors)
 		return REVO_SB_NONE;
 	if (revo_meta_io(m->bdev, sector, page, REQ_OP_READ | REQ_SYNC))
 		return REVO_SB_IO_ERROR;
-	return revo_sb_parse(page_address(page), m->dev_sectors, info);
+	st = revo_sb_parse(page_address(page), m->dev_sectors, info);
+	/* Somebody else's metadata (md, LVM, a file system) may live here. */
+	if (st == REVO_SB_NONE &&
+	    memchr_inv(page_address(page), 0, REVO_SB_SIZE))
+		m->foreign = true;
+	return st;
 }
 
 /* Read and judge both metadata copies of one member. */
@@ -274,6 +281,7 @@ int revo_meta_read(struct revo_member *m)
 	if (!page)
 		return -ENOMEM;
 
+	m->foreign = false;
 	m->st_primary = revo_meta_read_one(m, REVO_SB_PRIMARY_SECTOR, page,
 					   &primary);
 	m->st_backup = revo_meta_read_one(m, REVO_SB_BACKUP_SECTOR, page,

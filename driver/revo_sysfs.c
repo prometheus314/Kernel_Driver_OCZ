@@ -10,6 +10,7 @@
 #include "revo.h"
 
 #define REVO_CONFIRM_BLANK	"ERASE"
+#define REVO_CONFIRM_FOREIGN	"ERASE-FOREIGN-METADATA"
 #define REVO_CONFIRM_METADATA	"ERASE-INCONSISTENT-METADATA"
 
 static bool revo_card_has_layout(const struct revo_card *card)
@@ -57,7 +58,7 @@ static ssize_t expected_members_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(expected_members);
 
-/* One line per member: index port device sectors primary backup */
+/* One line per member: index port device sectors primary backup foreign */
 static ssize_t members_show(struct device *dev, struct device_attribute *attr,
 			    char *buf)
 {
@@ -71,11 +72,12 @@ static ssize_t members_show(struct device *dev, struct device_attribute *attr,
 
 		if (!m->bdev)
 			continue;
-		len += sysfs_emit_at(buf, len, "%u %u %pg %llu %s %s\n", i,
+		len += sysfs_emit_at(buf, len, "%u %u %pg %llu %s %s %s\n", i,
 				     m->port, m->bdev,
 				     (unsigned long long)m->dev_sectors,
 				     revo_sb_status_str(m->st_primary),
-				     revo_sb_status_str(m->st_backup));
+				     revo_sb_status_str(m->st_backup),
+				     m->foreign ? "foreign" : "-");
 	}
 	mutex_unlock(&revo_mutex);
 	return len;
@@ -185,7 +187,9 @@ static DEVICE_ATTR_RW(writable);
 /*
  * "confirm=<word> [chunk_kib=<n>]"
  *
- * A blank, complete card (VALIDATED) needs confirm=ERASE. A card locked
+ * A blank, complete card (VALIDATED) needs confirm=ERASE, or
+ * confirm=ERASE-FOREIGN-METADATA if the metadata locations hold somebody
+ * else's data (an md superblock sits at exactly 4 KiB). A card locked
  * because of untrustworthy OpenRevo metadata needs the longer word. A card
  * locked because of its topology cannot be initialised at all.
  */
@@ -223,7 +227,8 @@ static ssize_t initialize_store(struct device *dev,
 
 	mutex_lock(&revo_mutex);
 	if (card->state == REVO_VALIDATED)
-		need = REVO_CONFIRM_BLANK;
+		need = card->foreign ? REVO_CONFIRM_FOREIGN :
+				       REVO_CONFIRM_BLANK;
 	else if (card->state == REVO_LOCKED &&
 		 card->lock_class == REVO_LOCK_METADATA)
 		need = REVO_CONFIRM_METADATA;

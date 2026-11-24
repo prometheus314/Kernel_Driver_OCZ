@@ -78,6 +78,7 @@ struct revo_member {
 	enum revo_sb_status	st_backup;
 	enum revo_sb_status	st_selected;
 	bool			sb_degraded;
+	bool			foreign;	/* non-zero, non-OpenRevo data at a metadata location */
 	struct revo_sb_info	sb;
 };
 
@@ -103,6 +104,7 @@ struct revo_card {
 	unsigned int		nr_members;
 	unsigned int		expected;
 	bool			pci;
+	bool			foreign;	/* a blank card with foreign metadata */
 	bool			biosets_ready;
 	unsigned long		flags;		/* REVO_F_*, atomic bitops */
 	struct completion	io_drained;

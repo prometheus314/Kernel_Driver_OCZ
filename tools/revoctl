@@ -64,10 +64,10 @@ def cards():
 def members(card):
     out = []
     for line in attr(card, "members").splitlines():
-        idx, port, name, sectors, primary, backup = line.split()
+        idx, port, name, sectors, primary, backup, foreign = line.split()
         out.append({"index": int(idx), "port": int(port), "name": name,
                     "sectors": int(sectors), "primary": primary,
-                    "backup": backup})
+                    "backup": backup, "foreign": foreign == "foreign"})
     return out
 
 
@@ -94,9 +94,11 @@ def cmd_status(_args):
                      int(attr(card, "chunk_sectors")) // 2,
                      attr(card, "array_uuid"), attr(card, "generation")))
         for m in members(card):
-            print("  member %d: %-6s port %-2d %.1f GiB  metadata %s/%s"
+            print("  member %d: %-6s port %-2d %.1f GiB  metadata %s/%s%s"
                   % (m["index"], m["name"], m["port"],
-                     m["sectors"] * 512 / 2**30, m["primary"], m["backup"]))
+                     m["sectors"] * 512 / 2**30, m["primary"], m["backup"],
+                     "  FOREIGN DATA at metadata location"
+                     if m["foreign"] else ""))
         print("  " + attr(card, "stats").replace("\n", ", "))
 
 
@@ -136,8 +138,9 @@ def cmd_init(args):
     topology = attr(args.card, "topology")
     mems = members(args.card)
 
+    foreign = any(m["foreign"] for m in mems)
     if state == "VALIDATED":
-        word = "ERASE"
+        word = "ERASE-FOREIGN-METADATA" if foreign else "ERASE"
     elif state == "LOCKED":
         # The kernel refuses this for a topology problem (missing member).
         word = "ERASE-INCONSISTENT-METADATA"
@@ -157,6 +160,13 @@ def cmd_init(args):
             sig = out.stdout.strip().replace("\n", "; ") or "none known"
         print("  member %d: %s, %.1f GiB, existing signatures: %s"
               % (m["index"], dev, m["sectors"] * 512 / 2**30, sig))
+
+    if foreign and not args.overwrite_foreign:
+        die("the members carry foreign metadata exactly where OpenRevo writes "
+            "its own (see the signatures above, e.g. an md RAID superblock at "
+            "4 KiB). Initialising destroys it and makes that array "
+            "unassemblable. If that is intended, repeat with "
+            "--overwrite-foreign. Nothing was written.")
 
     files = backup_heads(args.card, mems, args.backup_dir)
     for path, digest, nonzero in files:
@@ -218,6 +228,8 @@ def main():
                    help="where to save the first MiB of every member")
     p.add_argument("--chunk-kib", type=int, default=128,
                    help="chunk size, power of two, 4..4096 (default 128)")
+    p.add_argument("--overwrite-foreign", action="store_true",
+                   help="allow overwriting foreign metadata (md, LVM, ...)")
     p.add_argument("--yes-erase", metavar="TOPOLOGY-ID",
                    help="non-interactive confirmation")
     p.set_defaults(fn=cmd_init)

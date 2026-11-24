@@ -204,7 +204,11 @@ int revo_card_evaluate(struct revo_card *card)
 
 	if (blank == n) {
 		card->state = REVO_VALIDATED;
-		strscpy(card->reason,
+		card->foreign = false;
+		for (i = 0; i < n; i++)
+			card->foreign |= card->members[i].foreign;
+		strscpy(card->reason, card->foreign ?
+			"no OpenRevo layout, but foreign data at the metadata locations (see wipefs)" :
 			"no OpenRevo layout, explicit initialisation required",
 			sizeof(card->reason));
 		goto out;

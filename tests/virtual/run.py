@@ -486,6 +486,33 @@ def t_blank_set_claimed_no_disk(env):
     check(before == after, "a blank member was modified")
 
 
+def t_foreign_metadata_guard(env):
+    """Foreign data where OpenRevo metadata goes needs the stronger word."""
+    devs = [env.loop(12) for _ in range(4)]
+    # something like an md v1.2 superblock: non-zero data at 4 KiB
+    fd = os.open(devs[2], os.O_WRONLY)
+    os.pwrite(fd, b"\xfc\x4e\x2b\xa9" + bytes(60) + b"old array", SB_PRIMARY)
+    os.fsync(fd)
+    os.close(fd)
+    env.load()
+    card = env.assemble(devs)
+    check(env.attr(card, "state") == "VALIDATED", env.describe(card))
+    check("foreign" in env.attr(card, "reason"), env.attr(card, "reason"))
+    flags = [l.split()[6] for l in env.attr(card, "members").splitlines()]
+    check(flags == ["-", "-", "foreign", "-"], "foreign flags %r" % flags)
+    sh("sync")
+    before = [file_digest(env.backing(d)) for d in devs]
+    check(env.set_attr(card, "initialize", "confirm=ERASE") == errno.EPERM,
+          "plain confirmation accepted over foreign metadata")
+    sh("sync")
+    check(before == [file_digest(env.backing(d)) for d in devs],
+          "refused initialisation wrote to a member")
+    check(env.set_attr(card, "initialize",
+                       "confirm=ERASE-FOREIGN-METADATA") == 0, "init")
+    check(env.attr(card, "state") == "READ_ONLY", env.describe(card))
+    env.release(card)
+
+
 def t_read_only_rejects_writes(env):
     """READ_ONLY aggregate: every write fails, members stay untouched."""
     devs = [env.loop(16) for _ in range(4)]
@@ -994,6 +1021,7 @@ TESTS = [
     t_load_is_inert,
     t_test_mode_gate,
     t_blank_set_claimed_no_disk,
+    t_foreign_metadata_guard,
     t_read_only_rejects_writes,
     t_stripe_vs_dm_reference,
     t_stripe_vs_dm_matrix,
