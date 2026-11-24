@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""
+revoctl - control the OpenRevo kernel module.
+
+  revoctl status                 show all cards (no root needed)
+  revoctl scan                   look for supported cards, claim their members
+  revoctl init CARD ...          write OpenRevo metadata (explicit, guarded)
+  revoctl rw CARD | ro CARD      allow / forbid writes to the aggregate
+  revoctl release CARD           remove the aggregate, release its members
+
+Nothing here happens automatically. `init` is the only command that leads to
+writes on the members; it saves the first MiB of every member beforehand and
+asks for the card's topology ID as confirmation.
+"""
+
+import argparse
+import errno
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+
+CLASS = "/sys/class/openrevo/"
+PARAMS = "/sys/module/openrevo/parameters/"
+HEAD_BYTES = 1 << 20            # metadata area in front of the data offset
+
+
+def die(msg):
+    sys.exit("revoctl: " + msg)
+
+
+def attr(card, name):
+    with open(os.path.join(CLASS, card, name)) as f:
+        return f.read().strip()
+
+
+def put(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(value)
+    except OSError as e:
+        hint = {
+            errno.EBUSY: "device is in use",
+            errno.EPERM: "wrong confirmation",
+            errno.EACCES: "needs root",
+            errno.EINVAL: "not possible in the current state",
+            errno.EROFS: "a member is read-only",
+            errno.ENODEV: "no such card",
+        }.get(e.errno, e.strerror)
+        die("%s: %s" % (path, hint))
+
+
+def need_module():
+    if not os.path.isdir(PARAMS):
+        die("the openrevo module is not loaded (modprobe openrevo)")
+
+
+def cards():
+    return sorted(os.listdir(CLASS)) if os.path.isdir(CLASS) else []
+
+
+def members(card):
+    out = []
+    for line in attr(card, "members").splitlines():
+        idx, port, name, sectors, primary, backup = line.split()
+        out.append({"index": int(idx), "port": int(port), "name": name,
+                    "sectors": int(sectors), "primary": primary,
+                    "backup": backup})
+    return out
+
+
+def need_card(card):
+    if card not in cards():
+        die("no card named %s (see 'revoctl status')" % card)
+
+
+def cmd_status(_args):
+    need_module()
+    if not cards():
+        print("No cards. Run 'revoctl scan' (as root) to look for them.")
+        return
+    for card in cards():
+        state = attr(card, "state")
+        print("%s  %s  [%s]" % (card, state, attr(card, "topology")))
+        reason = attr(card, "reason")
+        if reason:
+            print("  reason: " + reason)
+        if state in ("READ_ONLY", "ACTIVE"):
+            sectors = int(attr(card, "array_sectors"))
+            print("  /dev/%s  %.1f GiB, chunk %d KiB, uuid %s, generation %s"
+                  % (card, sectors * 512 / 2**30,
+                     int(attr(card, "chunk_sectors")) // 2,
+                     attr(card, "array_uuid"), attr(card, "generation")))
+        for m in members(card):
+            print("  member %d: %-6s port %-2d %.1f GiB  metadata %s/%s"
+                  % (m["index"], m["name"], m["port"],
+                     m["sectors"] * 512 / 2**30, m["primary"], m["backup"]))
+        print("  " + attr(card, "stats").replace("\n", ", "))
+
+
+def cmd_scan(_args):
+    need_module()
+    put(PARAMS + "scan", "1")
+    cmd_status(None)
+
+
+def backup_heads(card, mems, directory):
+    """Save what `init` may overwrite. Returns the files written."""
+    os.makedirs(directory, exist_ok=True)
+    files = []
+    for m in mems:
+        path = os.path.join(directory, "%s-member%d-%s-first-MiB.img"
+                            % (card, m["index"], m["name"]))
+        if os.path.exists(path):
+            die("%s exists; use an empty backup directory" % path)
+        with open("/dev/" + m["name"], "rb") as src:
+            data = src.read(HEAD_BYTES)
+        if len(data) != HEAD_BYTES:
+            die("short read on /dev/%s" % m["name"])
+        with open(path, "wb") as dst:
+            dst.write(data)
+            dst.flush()
+            os.fsync(dst.fileno())
+        files.append((path, hashlib.sha256(data).hexdigest(),
+                      data.count(0) != len(data)))
+    return files
+
+
+def cmd_init(args):
+    need_module()
+    need_card(args.card)
+    state = attr(args.card, "state")
+    reason = attr(args.card, "reason")
+    topology = attr(args.card, "topology")
+    mems = members(args.card)
+
+    if state == "VALIDATED":
+        word = "ERASE"
+    elif state == "LOCKED":
+        # The kernel refuses this for a topology problem (missing member).
+        word = "ERASE-INCONSISTENT-METADATA"
+    else:
+        die("%s is %s; only a blank (VALIDATED) card or one with inconsistent "
+            "OpenRevo metadata can be initialised" % (args.card, state))
+
+    print("Card %s [%s], state %s%s" % (args.card, topology, state,
+                                        (": " + reason) if reason else ""))
+    for m in mems:
+        dev = "/dev/" + m["name"]
+        sig = "(wipefs not installed)"
+        if shutil.which("wipefs"):
+            out = subprocess.run(["wipefs", "--no-act", "--noheadings",
+                                  "--output", "TYPE,OFFSET", dev],
+                                 capture_output=True, text=True)
+            sig = out.stdout.strip().replace("\n", "; ") or "none known"
+        print("  member %d: %s, %.1f GiB, existing signatures: %s"
+              % (m["index"], dev, m["sectors"] * 512 / 2**30, sig))
+
+    files = backup_heads(args.card, mems, args.backup_dir)
+    for path, digest, nonzero in files:
+        print("  saved %s (sha256 %s...%s)" % (path, digest[:12],
+              ", contains data" if nonzero else ", all zero"))
+
+    print("""
+Initialising writes two 4 KiB metadata blocks to every member (at 4 KiB and
+at 512 KiB). Whatever these members held as an array before - including an
+original OCZ/VCA layout - will no longer be reachable through it. The data
+area itself is not wiped. There is no redundancy: the array is lost if one
+member fails.""")
+    if args.yes_erase is None:
+        try:
+            answer = input("Type the topology ID (%s) to continue: " % topology)
+        except EOFError:
+            answer = ""
+    else:
+        answer = args.yes_erase
+    if answer.strip() != topology:
+        die("confirmation does not match, nothing was written")
+
+    put(os.path.join(CLASS, args.card, "initialize"),
+        "confirm=%s chunk_kib=%d" % (word, args.chunk_kib))
+    print("%s is now %s (read-only until 'revoctl rw %s')"
+          % (args.card, attr(args.card, "state"), args.card))
+
+
+def cmd_rw(args):
+    need_module()
+    need_card(args.card)
+    put(os.path.join(CLASS, args.card, "writable"), "1")
+    print("%s: %s" % (args.card, attr(args.card, "state")))
+
+
+def cmd_ro(args):
+    need_module()
+    need_card(args.card)
+    put(os.path.join(CLASS, args.card, "writable"), "0")
+    print("%s: %s" % (args.card, attr(args.card, "state")))
+
+
+def cmd_release(args):
+    need_module()
+    need_card(args.card)
+    put(PARAMS + "release", args.card)
+    print("%s released" % args.card)
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    sub.add_parser("scan").set_defaults(fn=cmd_scan)
+    p = sub.add_parser("init")
+    p.add_argument("card")
+    p.add_argument("--backup-dir", required=True,
+                   help="where to save the first MiB of every member")
+    p.add_argument("--chunk-kib", type=int, default=128,
+                   help="chunk size, power of two, 4..4096 (default 128)")
+    p.add_argument("--yes-erase", metavar="TOPOLOGY-ID",
+                   help="non-interactive confirmation")
+    p.set_defaults(fn=cmd_init)
+    for name, fn in (("rw", cmd_rw), ("ro", cmd_ro), ("release", cmd_release)):
+        p = sub.add_parser(name)
+        p.add_argument("card")
+        p.set_defaults(fn=fn)
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

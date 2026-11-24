@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""
+revo-inventory - read-only inventory of OCZ RevoDrive PCIe cards.
+
+Finds the cards by PCI vendor ID and their SSD members by walking the sysfs
+tree below each card. Nothing is derived from /dev/sdX names, host numbers
+or capacities. By default only sysfs is read; --signatures additionally
+opens the members read-only (needs root).
+
+This tool never writes to a device and never changes a setting.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+OCZ_VENDOR = 0x1b85
+# Confirmed models: PCI device ID -> number of SSD members on the card.
+SUPPORTED = {0x1041: 4}
+
+SB_MAGIC = b"OPENREVO"
+SB_OFFSETS = (("primary", 4096), ("backup", 512 * 1024))
+
+
+def read_attr(path, default=None):
+    try:
+        with open(path, "rb") as f:
+            return f.read().decode("ascii", "replace").strip()
+    except OSError:
+        return default
+
+
+def read_vpd_serial(path):
+    """Unit serial number from VPD page 0x80 as exported by the SCSI layer."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    if len(data) < 4 or data[1] != 0x80:
+        return None
+    return data[4:4 + data[3]].decode("ascii", "replace").strip() or None
+
+
+def find_disks(card_dir):
+    """All whole disks below a device directory: [(name, block dir)]."""
+    disks = []
+    for root, dirs, _files in os.walk(card_dir, followlinks=False):
+        if os.path.basename(root) == "block":
+            for name in sorted(dirs):
+                disks.append((name, os.path.join(root, name)))
+            dirs[:] = []        # partitions are not members
+    return disks
+
+
+def port_of(block_dir, card_dir):
+    """
+    Stable port of a member: the SAS PHY identifier of its end device if the
+    transport has one, else the SCSI target id. Returns (kind, number).
+    """
+    scsi_dir = os.path.dirname(os.path.dirname(block_dir))  # .../H:C:T:L
+    hctl = os.path.basename(scsi_dir)
+    path = scsi_dir
+    while len(path) > len(card_dir):
+        name = os.path.basename(path)
+        if name.startswith("end_device-"):
+            phy = read_attr(os.path.join(path, "sas_device", name,
+                                         "phy_identifier"))
+            if phy is not None and phy.isdigit():
+                return "phy", int(phy), hctl
+        path = os.path.dirname(path)
+    m = re.fullmatch(r"(\d+):(\d+):(\d+):(\d+)", hctl)
+    if m:
+        return "target", (int(m.group(2)) << 16) | int(m.group(3)), hctl
+    return "unknown", -1, hctl
+
+
+def describe_disk(name, block_dir, card_dir, mounts):
+    dev_dir = os.path.join(block_dir, "device")
+    kind, port, hctl = port_of(block_dir, card_dir)
+    lun = hctl.rsplit(":", 1)[-1] if ":" in hctl else None
+    parts = sorted(d for d in os.listdir(block_dir)
+                   if os.path.exists(os.path.join(block_dir, d, "partition")))
+    holders_dir = os.path.join(block_dir, "holders")
+    holders = sorted(os.listdir(holders_dir)) if os.path.isdir(holders_dir) else []
+    names = [name] + parts
+    return {
+        "name": name,
+        "hctl": hctl,
+        "lun": lun,
+        "port_kind": kind,
+        "port": port,
+        "sectors": int(read_attr(os.path.join(block_dir, "size"), "0")),
+        "logical_block_size": int(read_attr(
+            os.path.join(block_dir, "queue", "logical_block_size"), "0")),
+        "physical_block_size": int(read_attr(
+            os.path.join(block_dir, "queue", "physical_block_size"), "0")),
+        "read_only": read_attr(os.path.join(block_dir, "ro")) == "1",
+        "model": read_attr(os.path.join(dev_dir, "model")),
+        "firmware": read_attr(os.path.join(dev_dir, "rev")),
+        "serial": read_vpd_serial(os.path.join(dev_dir, "vpd_pg80")),
+        "wwid": read_attr(os.path.join(dev_dir, "wwid")),
+        "partitions": parts,
+        "holders": holders,
+        "mounted": sorted(m for m in mounts if m in names),
+    }
+
+
+def name_capacity_gb(pci_name):
+    """Capacity a marketing name claims, e.g. '... PCIe SSD 240 GB ...'."""
+    m = re.search(r"(\d+)\s*GB", pci_name or "")
+    return int(m.group(1)) if m else None
+
+
+def check_card(card):
+    """Return (problems, notes): problems lock the card, notes inform."""
+    problems, notes = [], []
+    members = card["members"]
+    expected = card["expected_members"]
+
+    if expected is None:
+        problems.append("PCI ID %s is not a confirmed model" % card["pci_id"])
+    elif len(members) != expected:
+        problems.append("%d of %d members found" % (len(members), expected))
+    if len(members) < 2:
+        problems.append("fewer than two members")
+
+    ports = [m["port"] for m in members]
+    if len(set(ports)) != len(ports):
+        problems.append("two members on the same port")
+    if any(m["port_kind"] == "unknown" for m in members):
+        problems.append("a member has no SCSI address")
+    if any(m["lun"] not in (None, "0") for m in members):
+        problems.append("a member has a LUN other than 0")
+
+    for key, label in (("serial", "serial number"), ("wwid", "WWN")):
+        values = [m[key] for m in members]
+        if any(not v for v in values):
+            notes.append("member without %s" % label)
+        dups = sorted({v for v in values if v and values.count(v) > 1})
+        if dups:
+            problems.append("duplicate %s" % label)
+
+    for m in members:
+        if m["mounted"]:
+            problems.append("%s is mounted" % m["name"])
+        if m["holders"]:
+            notes.append("%s is held by %s" % (m["name"],
+                                               ", ".join(m["holders"])))
+        if m["partitions"]:
+            notes.append("%s has a partition table" % m["name"])
+        if m["sectors"] == 0:
+            problems.append("%s reports no capacity" % m["name"])
+        if m["logical_block_size"] not in (512, 4096):
+            problems.append("%s: unsupported block size" % m["name"])
+
+    sizes = {m["sectors"] for m in members}
+    if len(sizes) > 1:
+        notes.append("members differ in size; the smallest one limits all")
+    if len({m["logical_block_size"] for m in members}) > 1:
+        problems.append("members differ in logical block size")
+
+    total = sum(m["sectors"] for m in members) * 512
+    card["reported_bytes"] = total
+    claimed = name_capacity_gb(card.get("pci_name"))
+    if claimed and members:
+        ratio = total / (claimed * 1e9)
+        if ratio < 0.9 or ratio > 1.1:
+            notes.append(
+                "capacity contradiction: the PCI name says %d GB, the members "
+                "report %.1f GB in total; only the members count, and the "
+                "real capacity has to be verified before writing"
+                % (claimed, total / 1e9))
+    return problems, notes
+
+
+def pci_name_from_lspci(address):
+    if not shutil.which("lspci"):
+        return None
+    try:
+        out = subprocess.run(["lspci", "-s", address], capture_output=True,
+                             text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.split(" ", 1)[1] if " " in out else None
+
+
+def read_mounts(proc_root):
+    mounts = set()
+    for name in ("mounts", "swaps"):
+        try:
+            with open(os.path.join(proc_root, name)) as f:
+                for line in f:
+                    dev = line.split()[0] if line.split() else ""
+                    if dev.startswith("/dev/"):
+                        mounts.add(os.path.basename(os.path.realpath(dev))
+                                   if os.path.exists(dev)
+                                   else os.path.basename(dev))
+        except OSError:
+            pass
+    return mounts
+
+
+def inventory(sysfs_root="/sys", proc_root="/proc", pci_names=None):
+    """
+    Collect all OCZ cards. `pci_names` maps PCI address -> name and replaces
+    the lspci lookup (used by the tests).
+    """
+    cards = []
+    base = os.path.join(sysfs_root, "bus", "pci", "devices")
+    mounts = read_mounts(proc_root)
+    try:
+        addresses = sorted(os.listdir(base))
+    except OSError:
+        addresses = []
+    for address in addresses:
+        link = os.path.join(base, address)
+        vendor = read_attr(os.path.join(link, "vendor"), "0x0")
+        if int(vendor, 16) != OCZ_VENDOR:
+            continue
+        card_dir = os.path.realpath(link)
+        device = int(read_attr(os.path.join(link, "device"), "0x0"), 16)
+        driver = os.path.join(link, "driver")
+        if pci_names is not None:
+            pci_name = pci_names.get(address)
+        else:
+            pci_name = pci_name_from_lspci(address)
+        iommu = os.path.join(link, "iommu_group")
+        card = {
+            "address": address,
+            "pci_id": "%04x:%04x" % (OCZ_VENDOR, device),
+            "subsystem": "%s:%s" % (
+                (read_attr(os.path.join(link, "subsystem_vendor"), "0x0"))[2:],
+                (read_attr(os.path.join(link, "subsystem_device"), "0x0"))[2:]),
+            "revision": read_attr(os.path.join(link, "revision")),
+            "pci_name": pci_name,
+            "driver": os.path.basename(os.path.realpath(driver))
+                      if os.path.exists(driver) else None,
+            "link_speed": read_attr(os.path.join(link, "current_link_speed")),
+            "link_width": read_attr(os.path.join(link, "current_link_width")),
+            "max_link_width": read_attr(os.path.join(link, "max_link_width")),
+            "reset_method": read_attr(os.path.join(link, "reset_method")),
+            "iommu_group": os.path.basename(os.path.realpath(iommu))
+                           if os.path.exists(iommu) else None,
+            "expected_members": SUPPORTED.get(device),
+            "members": sorted(
+                (describe_disk(n, d, card_dir, mounts)
+                 for n, d in find_disks(card_dir)),
+                key=lambda m: (m["port"], m["name"])),
+        }
+        card["problems"], card["notes"] = check_card(card)
+        card["usable"] = not card["problems"]
+        cards.append(card)
+    return cards
+
+
+def read_signatures(member):
+    """Read-only look at a member: OpenRevo magic and wipefs -n."""
+    dev = "/dev/" + member["name"]
+    result = {"openrevo": {}, "wipefs": None, "error": None}
+    try:
+        fd = os.open(dev, os.O_RDONLY)
+    except OSError as e:
+        result["error"] = e.strerror
+        return result
+    try:
+        for label, off in SB_OFFSETS:
+            result["openrevo"][label] = os.pread(fd, 8, off) == SB_MAGIC
+    finally:
+        os.close(fd)
+    if shutil.which("wipefs"):
+        out = subprocess.run(["wipefs", "--no-act", "--output",
+                              "TYPE,OFFSET", "--noheadings", dev],
+                             capture_output=True, text=True)
+        result["wipefs"] = out.stdout.strip() or "(none)"
+    return result
+
+
+def redact(cards):
+    """Replace identities by stable short hashes; uniqueness is preserved."""
+    for card in cards:
+        for m in card["members"]:
+            for key in ("serial", "wwid"):
+                if m[key]:
+                    digest = hashlib.sha256(m[key].encode()).hexdigest()[:8]
+                    m[key] = "redacted-" + digest
+
+
+def print_text(cards, out=sys.stdout):
+    if not cards:
+        print("No OCZ PCIe card found (PCI vendor 1b85).", file=out)
+        return
+    for card in cards:
+        print("Card %s  [%s]  %s" % (card["address"], card["pci_id"],
+                                     card["pci_name"] or ""), file=out)
+        print("  subsystem %s, revision %s, driver %s" % (
+            card["subsystem"], card["revision"], card["driver"]), file=out)
+        print("  link %s x%s (max x%s), reset: %s, IOMMU group %s" % (
+            card["link_speed"], card["link_width"], card["max_link_width"],
+            card["reset_method"], card["iommu_group"]), file=out)
+        print("  members: %d found, %s expected" % (
+            len(card["members"]), card["expected_members"] or "unknown"),
+            file=out)
+        for i, m in enumerate(card["members"]):
+            print("    [%d] %-5s %s %-3s %s  %d sectors (%.1f GiB)  %s fw %s"
+                  % (i, m["name"], m["port_kind"], m["port"], m["hctl"],
+                     m["sectors"], m["sectors"] * 512 / 2**30, m["model"],
+                     m["firmware"]), file=out)
+            print("        serial %s  wwn %s  %d/%d bytes%s" % (
+                m["serial"], m["wwid"], m["logical_block_size"],
+                m["physical_block_size"],
+                "  READ-ONLY" if m["read_only"] else ""), file=out)
+            sig = m.get("signatures")
+            if sig:
+                if sig["error"]:
+                    print("        signatures: cannot read (%s)" % sig["error"],
+                          file=out)
+                else:
+                    print("        OpenRevo metadata: primary %s, backup %s; "
+                          "wipefs: %s" % (
+                              "yes" if sig["openrevo"]["primary"] else "no",
+                              "yes" if sig["openrevo"]["backup"] else "no",
+                              (sig["wipefs"] or "n/a").replace("\n", "; ")),
+                          file=out)
+        print("  reported capacity: %d bytes (%.1f GiB), from the members only"
+              % (card["reported_bytes"], card["reported_bytes"] / 2**30),
+              file=out)
+        for p in card["problems"]:
+            print("  PROBLEM: " + p, file=out)
+        for n in card["notes"]:
+            print("  note: " + n, file=out)
+        print("  => %s" % ("topology complete and unambiguous"
+                           if card["usable"] else
+                           "NOT usable as an aggregate in this state"),
+              file=out)
+        print(file=out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
+    ap.add_argument("--json", action="store_true", help="machine readable")
+    ap.add_argument("--redact", action="store_true",
+                    help="hash serial numbers and WWNs (for sharing)")
+    ap.add_argument("--signatures", action="store_true",
+                    help="open the members read-only and look for signatures "
+                         "(needs root)")
+    ap.add_argument("--sysfs-root", default="/sys", help=argparse.SUPPRESS)
+    ap.add_argument("--proc-root", default="/proc", help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+
+    cards = inventory(args.sysfs_root, args.proc_root)
+    if args.signatures:
+        if args.sysfs_root != "/sys":
+            ap.error("--signatures only works on the real system")
+        for card in cards:
+            for m in card["members"]:
+                m["signatures"] = read_signatures(m)
+    if args.redact:
+        redact(cards)
+    if args.json:
+        json.dump(cards, sys.stdout, indent=2)
+        print()
+    else:
+        print_text(cards)
+    if not cards:
+        return 2
+    return 0 if all(c["usable"] for c in cards) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

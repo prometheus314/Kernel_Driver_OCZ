@@ -1,0 +1,100 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+#
+# revo-baseline - Phase 0 read-only throughput baseline (OCZ_PLAN.md, 13).
+#
+#   1. all members of one card read in parallel   (upper bound, no striping)
+#   2. dm-striped as a read-only mapping          (reference with striping)
+#
+# Nothing is written to the members: fio runs with --readonly, the device
+# mapper table is created with --readonly. The data read through the mapping
+# is meaningless (the old layout is unknown); only the throughput counts.
+#
+# usage: sudo tools/revo-baseline [-c PCI-ADDRESS] [-t SECONDS] [-o OUTDIR]
+set -eu
+
+runtime=30
+card=
+outdir=
+while getopts c:t:o: opt; do
+	case $opt in
+	c) card=$OPTARG ;;
+	t) runtime=$OPTARG ;;
+	o) outdir=$OPTARG ;;
+	*) echo "usage: $0 [-c PCI-ADDRESS] [-t SECONDS] [-o OUTDIR]" >&2; exit 2 ;;
+	esac
+done
+
+here=$(cd "$(dirname "$0")" && pwd)
+[ "$(id -u)" = 0 ] || { echo "needs root (read access to the members)" >&2; exit 1; }
+for tool in fio dmsetup python3 blockdev; do
+	command -v "$tool" >/dev/null || { echo "$tool is not installed" >&2; exit 1; }
+done
+if [ -d /sys/module/openrevo ]; then
+	echo "the openrevo module is loaded and may hold the members; unload it first" >&2
+	exit 1
+fi
+
+outdir=${outdir:-./baseline-$(date +%Y%m%d-%H%M%S)}
+mkdir -p "$outdir"
+
+# The inventory decides which devices are members; no device names in here.
+python3 "$here/revo-inventory" --json >"$outdir/inventory.json" || true
+members=$(python3 - "$outdir/inventory.json" "$card" <<'PY'
+import json, sys
+cards = json.load(open(sys.argv[1]))
+want = sys.argv[2]
+cards = [c for c in cards if not want or c["address"] == want]
+if len(cards) != 1:
+    sys.exit("expected exactly one card, found %d (use -c PCI-ADDRESS)" % len(cards))
+card = cards[0]
+if not card["usable"]:
+    sys.exit("card %s is not usable: %s" % (card["address"], "; ".join(card["problems"])))
+if any(m["holders"] or m["partitions"] for m in card["members"]):
+    sys.exit("a member has holders or partitions; refusing")
+print(" ".join("%s:%d" % (m["name"], m["sectors"]) for m in card["members"]))
+PY
+)
+
+n=0
+min=
+jobs=
+table=
+for entry in $members; do
+	name=${entry%%:*}
+	sectors=${entry##*:}
+	[ -b "/dev/$name" ] || { echo "/dev/$name is not a block device" >&2; exit 1; }
+	jobs="$jobs --name=m$n --filename=/dev/$name"
+	table="$table /dev/$name 0"
+	if [ -z "$min" ] || [ "$sectors" -lt "$min" ]; then min=$sectors; fi
+	n=$((n + 1))
+done
+chunk=256
+length=$((n * (min / chunk * chunk)))
+
+echo "== members:$(echo "$members" | sed 's/:[0-9]*//g; s/^/ /')  ($n, $min sectors each)"
+echo "== results in $outdir"
+
+common="--readonly --rw=read --direct=1 --ioengine=libaio --bs=1M --iodepth=16 \
+--time_based=1 --runtime=$runtime --group_reporting"
+
+echo "== 1/2: all members in parallel"
+# shellcheck disable=SC2086
+fio $common $jobs --output="$outdir/members-parallel.txt"
+grep -E 'READ:' "$outdir/members-parallel.txt" || true
+
+map=revo-ref-$$
+cleanup() { dmsetup remove "$map" 2>/dev/null || true; }
+trap cleanup EXIT INT TERM
+echo "== 2/2: dm-striped, read-only mapping, chunk 128 KiB"
+# shellcheck disable=SC2086
+dmsetup create "$map" --readonly --table "0 $length striped $n $chunk$table"
+# shellcheck disable=SC2086
+fio $common --name=ref-read --filename="/dev/mapper/$map" \
+	--output="$outdir/dm-striped.txt"
+grep -E 'READ:' "$outdir/dm-striped.txt" || true
+cleanup
+trap - EXIT INT TERM
+
+echo "== done. For the bottleneck analysis repeat the runs under"
+echo "   perf record -a -g  and  blktrace -d /dev/<member>  (see docs/PHASE0.md)."
