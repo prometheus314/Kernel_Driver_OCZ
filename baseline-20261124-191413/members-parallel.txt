@@ -1,0 +1,33 @@
+m3: (g=0): rw=read, bs=(R) 1024KiB-1024KiB, (W) 1024KiB-1024KiB, (T) 1024KiB-1024KiB, ioengine=libaio, iodepth=16
+fio-3.41
+Starting 4 processes
+
+m0: (groupid=0, jobs=4): err= 0: pid=157780: Tue Nov 24 19:14:44 2026
+  read: IOPS=1074, BW=1074MiB/s (1126MB/s)(31.5GiB/30055msec)
+    slat (usec): min=53, max=879, avg=60.33, stdev=23.00
+    clat (msec): min=7, max=109, avg=59.50, stdev= 6.92
+     lat (msec): min=8, max=109, avg=59.57, stdev= 6.91
+    clat percentiles (msec):
+     |  1.00th=[   51],  5.00th=[   55], 10.00th=[   56], 20.00th=[   56],
+     | 30.00th=[   57], 40.00th=[   57], 50.00th=[   58], 60.00th=[   58],
+     | 70.00th=[   59], 80.00th=[   61], 90.00th=[   69], 95.00th=[   80],
+     | 99.00th=[   84], 99.50th=[   85], 99.90th=[   88], 99.95th=[   93],
+     | 99.99th=[  107]
+   bw (  MiB/s): min=  814, max= 1152, per=100.00%, avg=1074.10, stdev=19.27, samples=240
+   iops        : min=  814, max= 1152, avg=1074.10, stdev=19.27, samples=240
+  lat (msec)   : 10=0.02%, 20=0.03%, 50=0.59%, 100=99.33%, 250=0.03%
+  cpu          : usr=0.07%, sys=1.84%, ctx=32591, majf=0, minf=16430
+  IO depths    : 1=0.1%, 2=0.1%, 4=0.1%, 8=0.1%, 16=99.8%, 32=0.0%, >=64=0.0%
+     submit    : 0=0.0%, 4=100.0%, 8=0.0%, 16=0.0%, 32=0.0%, 64=0.0%, >=64=0.0%
+     complete  : 0=0.0%, 4=100.0%, 8=0.0%, 16=0.1%, 32=0.0%, 64=0.0%, >=64=0.0%
+     issued rwts: total=32283,0,0,0 short=0,0,0,0 dropped=0,0,0,0
+     latency   : target=0, window=0, percentile=100.00%, depth=16
+
+Run status group 0 (all jobs):
+   READ: bw=1074MiB/s (1126MB/s), 1074MiB/s-1074MiB/s (1126MB/s-1126MB/s), io=31.5GiB (33.9GB), run=30055-30055msec
+
+Disk stats (read/write):
+  sda: ios=16111/0, sectors=16497664/0, merge=0/0, ticks=939786/0, in_queue=939786, util=99.66%
+  sdb: ios=15990/0, sectors=16373760/0, merge=0/0, ticks=939503/0, in_queue=939503, util=99.68%
+  sdc: ios=16041/0, sectors=16425984/0, merge=0/0, ticks=939566/0, in_queue=939566, util=99.72%
+  sdd: ios=15990/0, sectors=16373760/0, merge=0/0, ticks=939758/0, in_queue=939758, util=99.73%
