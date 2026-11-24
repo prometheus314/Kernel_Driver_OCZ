@@ -1,0 +1,99 @@
+# Testprotokoll
+
+Stand 24.11.2026, Version 0.5.0.
+
+## Was gelaufen ist
+
+| Ebene | Umfang | Ergebnis |
+|---|---|---|
+| Layout-Bibliothek, Userspace mit ASan/UBSan (`make -C tests/unit check`) | 13 Fälle | bestanden |
+| Layout-Bibliothek, KUnit im Kernel (dieselbe Datei) | 13 Fälle, auf jedem Matrix-Kernel | bestanden |
+| Inventarwerkzeug gegen simulierte sysfs-Bäume | 18 Fälle | bestanden |
+| Modultests in User Mode Linux mit KASAN, lockdep, DEBUG_OBJECTS, DEBUG_ATOMIC_SLEEP | 19 Tests je Kernel | bestanden auf allen fünf Kerneln |
+| Modulbau gegen Ubuntu 7.0.0-44-generic, GCC 15.2, `W=1` | – | ohne Warnung |
+| `checkpatch.pl --strict` | Treiberquellen | keine Fehler außer zwei Fehlalarmen zur `__has_include`-Zeile in `compat/revo_crc32c.h`; die `kmalloc_obj`-Hinweise sind bewusst nicht umgesetzt (gibt es nicht in jedem 6.12) |
+
+### Kernel-Matrix
+
+| Kernel | Rolle | Bau (`W=1`) | 19 Modultests | Compat-Schalter |
+|---|---|---|---|---|
+| 6.12.119 | Untergrenze, LTS | ok | bestanden | keiner gesetzt (alte API-Pfade) |
+| 6.18.65 | LTS | ok | bestanden | beide gesetzt |
+| 7.0.14 | Entwicklungsbasis | ok | bestanden | beide gesetzt |
+| 7.3.6 | nächste Serie | ok | bestanden | beide gesetzt |
+| 7.4-rc4 | Mainline, Frühwarnung | ok | bestanden | beide gesetzt |
+
+7.3 ist laut kernel.org (24.11.2026) als „stable“ geführt, noch nicht als
+„longterm“; die Annahme des Plans, 7.3 werde die nächste LTS-Version, ist
+weiterhin unbestätigt.
+
+### Die 19 Modultests (`tests/virtual/run.py`)
+
+Nach jedem Test wird das Kernel-Log auf KASAN-, lockdep-, WARN- und
+BUG-Meldungen geprüft; das Modul wird in jedem Test neu geladen und entladen.
+
+| Test | prüft |
+|---|---|
+| `t_kunit_layout` | Layout-Tests im Kernel |
+| `t_load_is_inert` | Laden und Scan beanspruchen nichts |
+| `t_test_mode_gate` | Test-Provider ohne `test_mode=1` gesperrt |
+| `t_blank_set_claimed_no_disk` | leerer Satz: `VALIDATED`, exklusiv beansprucht (auch gegen dm), keine Disk, kein Byte verändert; falsche Bestätigung abgelehnt |
+| `t_read_only_rejects_writes` | `READ_ONLY`: Schreibzugriffe scheitern, Mitglieder unverändert, kein Discard/Write-Zeroes |
+| `t_stripe_vs_dm_reference` | 4 Mitglieder, 128 KiB: bytegenau gegen dm-striped, in beide Richtungen |
+| `t_stripe_vs_dm_matrix` | 2/3/4/5/8 Mitglieder, 4 KiB … 512 KiB Chunks, bytegenau gegen dm-striped |
+| `t_unequal_members` | ungleiche Kapazitäten: Begrenzung auf das kleinste Mitglied |
+| `t_split_fallback` | defensiver Split-Pfad ohne Chunk-Limit: Daten korrekt, Pfad wurde benutzt |
+| `t_no_fallback_with_limits` | mit Limits splittet der Block-Layer, Rückfall bleibt unbenutzt; Flush kommt an |
+| `t_filesystem_persistence` | ext4: Journal-Commits (PREFLUSH+Daten), Freigabe bei Benutzung verweigert, Daten nach Modul-Neuladen intakt, danach wieder read-only |
+| `t_metadata_damage` | eine Kopie defekt (ok), beide defekt, gelöschtes Mitglied, fremdes Array, geklontes Mitglied, 3 von 4, vertauschte Reihenfolge, Einzelgerät |
+| `t_member_write_errors` | Schreibfehler eines Mitglieds (dm-flakey) erreichen den Aufrufer als EIO, kein stiller Erfolg |
+| `t_two_cards_scsi_topology` | zwei simulierte Karten (SCSI-Hosts) getrennt, Port-Reihenfolge; doppelte Mitglieder erkannt und gesperrt |
+| `t_two_cards_data_isolation` | zwei aktive Arrays ohne Vermischung |
+| `t_nowait_and_reads` | NOWAIT-I/O: korrekt oder EAGAIN |
+| `t_missing_member` | fehlendes Mitglied: `LOCKED`, nicht initialisierbar; nach Rescan vollständig |
+| `t_member_removal_under_io` | Mitglied verschwindet unter Schreiblast: Fehler, kein Hänger, Array entfernt, übrige Mitglieder frei |
+| `t_member_removal_mounted` | dasselbe unter gemountetem ext4; Modul danach sauber entladbar |
+
+Die Tests haben während der Entwicklung zwei echte Eigenheiten aufgedeckt, die
+jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
+(= geklonte Platten) und die Workqueue-Warnung neuerer Kernel.
+
+## Was nicht gelaufen ist
+
+- **Nichts auf der echten Karte außer dem sysfs-Inventar.** Das Modul wurde
+  auf dem Zielsystem nie geladen (kein root in der Sitzung). Der PCI-Zweig der
+  Discovery (`revo_discover_pci`, PHY-Nummer über `scsi_transport_sas`) ist
+  kompiliert, aber nie ausgeführt: UML hat weder PCI noch SAS-Geräte.
+- **Phase-0-Baseline**, `wipefs -n`, SMART: offen, siehe [PHASE0.md](PHASE0.md).
+- **Kein Durchsatz- oder Latenzvergleich** mit md-raid0. Ob das Ziel
+  „Gleichstand“ erreicht wird, ist ungemessen.
+- **fio-Verify:** `fio` ist nicht installiert; die Datenprüfung macht ein
+  eigener Verifizierer (Zufalls-Extents, O_DIRECT und gepuffert, Vergleich des
+  gesamten Geräts mit einem Sollabbild und mit dm-striped).
+- **Clang, sparse, KCSAN:** nicht gelaufen (Clang und sparse nicht
+  installiert; KCSAN gibt es für UML nicht). Der GitHub-Workflow in
+  `.github/workflows/ci.yml` ist ungetestet.
+- **`bdev_allow_write_mounted=0`**, Suspend/Resume, Controller-Reset,
+  Stromausfall, DKMS-Installation, Secure-Boot-Signierung: ungetestet.
+- **SMP-Nebenläufigkeit:** UML läuft mit einer CPU; lockdep prüft die
+  Lock-Ordnung, echte Parallelität auf mehreren Kernen ist ungeprüft.
+- md-raid0 als zweite Referenz (nur dm-striped verglichen).
+
+## Reproduzieren
+
+```bash
+make -C tests/unit check
+python3 -m unittest discover -s tests/tools
+sh ci/matrix.sh 6.12.119 6.18.65 7.0.14 7.3.6 7.4-rc4
+```
+
+`ci/matrix.sh` lädt die Kernelquellen nach `~/.cache/openrevo` (ca. 8 GB für
+fünf Kernel plus Builds) und braucht `flex`, `bison`, `bc`, `dmsetup`,
+`e2fsprogs`. Auf dem Testsystem sind `flex`/`bison` nicht installiert; in der
+Sitzung wurden sie per `apt-get download` + `dpkg -x` in ein temporäres
+Verzeichnis entpackt. Dauerhaft: `sudo apt install flex bison`.
+
+Die Tests lassen sich auch direkt als root fahren
+(`python3 tests/virtual/run.py --module driver/openrevo.ko`); sie benutzen nur
+Loop-, device-mapper- und scsi_debug-Geräte. Auf dem Rechner mit der echten
+Karte ist UML trotzdem die bessere Wahl.
