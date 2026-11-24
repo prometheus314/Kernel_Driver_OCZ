@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0
+# Optional udev rules for OpenRevo. UI protection only: the kernel claim is
+# what actually keeps the members from being mounted.
+#
+# Install: cp packaging/99-openrevo.rules /etc/udev/rules.d/ && udevadm control --reload
+
+# Do not offer the SSD members of a RevoDrive card in desktop file managers.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", \
+  ATTRS{vendor}=="0x1b85", ATTRS{device}=="0x1041", \
+  ENV{UDISKS_IGNORE}="1"
+
+# If (and only if) the module is already loaded, look again when a member
+# appears late. This never loads the module by itself.
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", \
+  ATTRS{vendor}=="0x1b85", ATTRS{device}=="0x1041", \
+  TEST=="/sys/module/openrevo/parameters/scan", \
+  RUN+="/bin/sh -c 'echo 1 > /sys/module/openrevo/parameters/scan'"
