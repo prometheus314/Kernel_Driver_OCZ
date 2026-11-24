@@ -10,17 +10,20 @@
 # mapper table is created with --readonly. The data read through the mapping
 # is meaningless (the old layout is unknown); only the throughput counts.
 #
-# usage: sudo tools/revo-baseline [-c PCI-ADDRESS] [-t SECONDS] [-o OUTDIR]
+# usage: sudo tools/revo-baseline [-c PCI-ADDRESS] [-t SECONDS] [-o OUTDIR] [-m]
+#   -m  additionally vary queue depth and request size (seven more runs)
 set -eu
 
 runtime=30
 card=
 outdir=
-while getopts c:t:o: opt; do
+matrix=0
+while getopts c:t:o:m opt; do
 	case $opt in
 	c) card=$OPTARG ;;
 	t) runtime=$OPTARG ;;
 	o) outdir=$OPTARG ;;
+	m) matrix=1 ;;
 	*) echo "usage: $0 [-c PCI-ADDRESS] [-t SECONDS] [-o OUTDIR]" >&2; exit 2 ;;
 	esac
 done
@@ -30,6 +33,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 for tool in fio dmsetup python3 blockdev; do
 	command -v "$tool" >/dev/null || { echo "$tool is not installed" >&2; exit 1; }
 done
+stale=$(dmsetup ls 2>/dev/null | awk '$1 ~ /^revo-ref-/ {print $1}')
+if [ -n "$stale" ]; then
+	echo "a mapping from an earlier run still exists: $stale" >&2
+	echo "remove it first (mdadm --stop its holder if any, then dmsetup remove $stale)" >&2
+	exit 1
+fi
 if [ -d /sys/module/openrevo ]; then
 	echo "the openrevo module is loaded and may hold the members; unload it first" >&2
 	exit 1
@@ -56,6 +65,11 @@ print(" ".join("%s:%d" % (m["name"], m["sectors"]) for m in card["members"]))
 PY
 )
 
+# Same geometry as an OpenRevo array: data starts 1 MiB into each member.
+# This also keeps old signatures at the start of the members (an md
+# superblock sits at 4 KiB) out of the mapping, so that udev/mdadm do not
+# try to assemble something on top of it.
+offset=2048
 n=0
 min=
 jobs=
@@ -65,12 +79,12 @@ for entry in $members; do
 	sectors=${entry##*:}
 	[ -b "/dev/$name" ] || { echo "/dev/$name is not a block device" >&2; exit 1; }
 	jobs="$jobs --name=m$n --filename=/dev/$name"
-	table="$table /dev/$name 0"
+	table="$table /dev/$name $offset"
 	if [ -z "$min" ] || [ "$sectors" -lt "$min" ]; then min=$sectors; fi
 	n=$((n + 1))
 done
 chunk=256
-length=$((n * (min / chunk * chunk)))
+length=$((n * ((min - offset) / chunk * chunk)))
 
 echo "== members:$(echo "$members" | sed 's/:[0-9]*//g; s/^/ /')  ($n, $min sectors each)"
 echo "== results in $outdir"
@@ -84,7 +98,13 @@ fio $common $jobs --output="$outdir/members-parallel.txt"
 grep -E 'READ:' "$outdir/members-parallel.txt" || true
 
 map=revo-ref-$$
-cleanup() { dmsetup remove "$map" 2>/dev/null || true; }
+cleanup() {
+	[ -e "/dev/mapper/$map" ] || return 0
+	dmsetup remove --retry "$map" && return 0
+	echo "!! could not remove the mapping $map; something holds it:" >&2
+	ls "/sys/block/$(basename "$(readlink -f "/dev/mapper/$map")")/holders" >&2
+	echo "!! stop the holder (e.g. mdadm --stop /dev/mdN), then: dmsetup remove $map" >&2
+}
 trap cleanup EXIT INT TERM
 echo "== 2/2: dm-striped, read-only mapping, chunk 128 KiB"
 # shellcheck disable=SC2086
@@ -93,6 +113,29 @@ dmsetup create "$map" --readonly --table "0 $length striped $n $chunk$table"
 fio $common --name=ref-read --filename="/dev/mapper/$map" \
 	--output="$outdir/dm-striped.txt"
 grep -E 'READ:' "$outdir/dm-striped.txt" || true
+
+# Where does the difference to the parallel run come from? Vary the queue
+# depth and the request size on both sides.
+if [ "$matrix" = 1 ]; then
+	vary="--readonly --rw=read --direct=1 --ioengine=libaio \
+--time_based=1 --runtime=$runtime --group_reporting"
+	for cfg in "1M 64" "4M 16" "128k 64" "512k 64"; do
+		bs=${cfg% *}; qd=${cfg#* }
+		echo "== dm-striped bs=$bs iodepth=$qd"
+		# shellcheck disable=SC2086
+		fio $vary --bs=$bs --iodepth=$qd --name=ref --filename="/dev/mapper/$map" \
+			--output="$outdir/dm-striped-$bs-qd$qd.txt"
+		grep -E 'READ:' "$outdir/dm-striped-$bs-qd$qd.txt" || true
+	done
+	for cfg in "128k 32" "512k 8" "1M 4"; do
+		bs=${cfg% *}; qd=${cfg#* }
+		echo "== members in parallel bs=$bs iodepth=$qd (per member)"
+		# shellcheck disable=SC2086
+		fio $vary --bs=$bs --iodepth=$qd $jobs \
+			--output="$outdir/members-$bs-qd$qd.txt"
+		grep -E 'READ:' "$outdir/members-$bs-qd$qd.txt" || true
+	done
+fi
 cleanup
 trap - EXIT INT TERM
 
