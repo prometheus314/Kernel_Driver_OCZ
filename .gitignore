@@ -1,0 +1,24 @@
+# build products of the kernel module
+*.o
+*.ko
+*.ko.*
+*.mod
+*.mod.c
+*.cmd
+.tmp_versions/
+Module.symvers
+modules.order
+driver/compat/revo_compat_gen.h
+
+# Python
+__pycache__/
+*.pyc
+
+# fio leaves these where it was started
+*-verify.state
+
+# Contains serial numbers and WWNs of the members
+baseline-*/inventory.json
+
+# Local note how to resume the working session
+Session.md
