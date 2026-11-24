@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-2.0
+# Not exercised yet: the same steps were run by hand (see docs/TESTS.md).
+name: ci
+on: [push, pull_request]
+
+jobs:
+  userspace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: layout library (ASan/UBSan)
+        run: make -C tests/unit check
+      - name: inventory tool
+        run: python3 -m unittest discover -s tests/tools
+
+  kernel:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ["lts:6.12", "lts:6.18", "lts:7.0", "lts:7.3"]
+        cc: [gcc, clang]
+        include:
+          - kernel: mainline
+            cc: gcc
+            experimental: true
+    continue-on-error: ${{ matrix.experimental == true }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y build-essential flex bison bc clang lld sparse dmsetup e2fsprogs kmod
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/openrevo
+          key: uml-${{ matrix.kernel }}-${{ matrix.cc }}-${{ hashFiles('ci/uml.config') }}
+      - name: build and test in User Mode Linux (KASAN, lockdep, KUnit)
+        run: CC=${{ matrix.cc }} sh ci/matrix.sh ${{ matrix.kernel }}
