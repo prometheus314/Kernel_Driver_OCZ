@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0
+ifeq ($(wildcard $(src)/compat/revo_compat_gen.h),)
+$(error compat/revo_compat_gen.h is missing: build with "make -C driver" (runs the compile probes), not with a bare kbuild call)
+endif
+
+obj-m += openrevo.o
+
+openrevo-y := revo_core.o revo_discovery.o revo_layout.o revo_io.o \
+	      revo_block.o revo_recovery.o revo_sysfs.o
+
+# The layout tests are part of the module when the kernel has KUnit.
+ifneq ($(CONFIG_KUNIT),)
+openrevo-y += revo_layout_test.o
+endif
+
+ccflags-y += -I$(src)/compat

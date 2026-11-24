@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0
+# Compile probes: each object either builds against this kernel or it does not.
+obj-m := $(patsubst %.c,%.o,$(notdir $(wildcard $(src)/*.c)))
+ccflags-y += -Werror
