@@ -28,7 +28,7 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 
 | Phase | Stand |
 |---|---|
-| 0 Inventar/Baseline | Inventar erledigt; Baseline, Signaturen und SMART offen (brauchen root, `fio`) |
+| 0 Inventar/Baseline | Inventar, Signaturen und erster Baseline-Lauf erledigt (altes md-Array auf den Mitgliedern gefunden); SMART und Engpassanalyse offen |
 | 1 Skelett, Layout, Spike Variante B | erledigt |
 | 2 Compat, Symbol-Liste, CI-Matrix | erledigt für GCC; Clang und sparse nicht gelaufen (nicht installiert) |
 | 3 Discovery, Claim, Metadaten, Zustände | erledigt; PCI-Pfad nur kompiliert, nicht ausgeführt |

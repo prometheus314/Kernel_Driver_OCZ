@@ -9,13 +9,13 @@ Stand 24.11.2026, Version 0.5.0.
 | Layout-Bibliothek, Userspace mit ASan/UBSan (`make -C tests/unit check`) | 13 Fälle | bestanden |
 | Layout-Bibliothek, KUnit im Kernel (dieselbe Datei) | 13 Fälle, auf jedem Matrix-Kernel | bestanden |
 | Inventarwerkzeug gegen simulierte sysfs-Bäume | 18 Fälle | bestanden |
-| Modultests in User Mode Linux mit KASAN, lockdep, DEBUG_OBJECTS, DEBUG_ATOMIC_SLEEP | 19 Tests je Kernel | bestanden auf allen fünf Kerneln |
+| Modultests in User Mode Linux mit KASAN, lockdep, DEBUG_OBJECTS, DEBUG_ATOMIC_SLEEP | 20 Tests je Kernel | bestanden auf allen fünf Kerneln |
 | Modulbau gegen Ubuntu 7.0.0-44-generic, GCC 15.2, `W=1` | – | ohne Warnung |
 | `checkpatch.pl --strict` | Treiberquellen | keine Fehler außer zwei Fehlalarmen zur `__has_include`-Zeile in `compat/revo_crc32c.h`; die `kmalloc_obj`-Hinweise sind bewusst nicht umgesetzt (gibt es nicht in jedem 6.12) |
 
 ### Kernel-Matrix
 
-| Kernel | Rolle | Bau (`W=1`) | 19 Modultests | Compat-Schalter |
+| Kernel | Rolle | Bau (`W=1`) | 20 Modultests | Compat-Schalter |
 |---|---|---|---|---|
 | 6.12.119 | Untergrenze, LTS | ok | bestanden | keiner gesetzt (alte API-Pfade) |
 | 6.18.65 | LTS | ok | bestanden | beide gesetzt |
@@ -27,7 +27,7 @@ Stand 24.11.2026, Version 0.5.0.
 „longterm“; die Annahme des Plans, 7.3 werde die nächste LTS-Version, ist
 weiterhin unbestätigt.
 
-### Die 19 Modultests (`tests/virtual/run.py`)
+### Die 20 Modultests (`tests/virtual/run.py`)
 
 Nach jedem Test wird das Kernel-Log auf KASAN-, lockdep-, WARN- und
 BUG-Meldungen geprüft; das Modul wird in jedem Test neu geladen und entladen.
@@ -38,6 +38,7 @@ BUG-Meldungen geprüft; das Modul wird in jedem Test neu geladen und entladen.
 | `t_load_is_inert` | Laden und Scan beanspruchen nichts |
 | `t_test_mode_gate` | Test-Provider ohne `test_mode=1` gesperrt |
 | `t_blank_set_claimed_no_disk` | leerer Satz: `VALIDATED`, exklusiv beansprucht (auch gegen dm), keine Disk, kein Byte verändert; falsche Bestätigung abgelehnt |
+| `t_foreign_metadata_guard` | fremde Daten an der Metadatenstelle (z. B. md-Superblock): einfache Bestätigung abgelehnt, nichts geschrieben |
 | `t_read_only_rejects_writes` | `READ_ONLY`: Schreibzugriffe scheitern, Mitglieder unverändert, kein Discard/Write-Zeroes |
 | `t_stripe_vs_dm_reference` | 4 Mitglieder, 128 KiB: bytegenau gegen dm-striped, in beide Richtungen |
 | `t_stripe_vs_dm_matrix` | 2/3/4/5/8 Mitglieder, 4 KiB … 512 KiB Chunks, bytegenau gegen dm-striped |
@@ -60,11 +61,12 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
 
 ## Was nicht gelaufen ist
 
-- **Nichts auf der echten Karte außer dem sysfs-Inventar.** Das Modul wurde
+- **Auf der echten Karte nur gelesen:** sysfs-Inventar, Signaturen und ein
+  Baseline-Lauf (siehe [PHASE0.md](PHASE0.md)). Das Modul wurde
   auf dem Zielsystem nie geladen (kein root in der Sitzung). Der PCI-Zweig der
   Discovery (`revo_discover_pci`, PHY-Nummer über `scsi_transport_sas`) ist
   kompiliert, aber nie ausgeführt: UML hat weder PCI noch SAS-Geräte.
-- **Phase-0-Baseline**, `wipefs -n`, SMART: offen, siehe [PHASE0.md](PHASE0.md).
+- SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
 - **Kein Durchsatz- oder Latenzvergleich** mit md-raid0. Ob das Ziel
   „Gleichstand“ erreicht wird, ist ungemessen.
 - **fio-Verify:** `fio` ist nicht installiert; die Datenprüfung macht ein
