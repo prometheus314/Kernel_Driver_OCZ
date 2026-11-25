@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-2.0
+# Persistent names for OpenRevo arrays.
+#
+# systemd's 60-persistent-storage.rules only handles a fixed list of kernel
+# device names; "revo*" is not on it. Without this file an array gets no
+# /dev/disk/by-uuid or by-label link, and an fstab entry by UUID= waits for
+# its device until it times out.
+
+ACTION=="remove", GOTO="openrevo_storage_end"
+SUBSYSTEM!="block", GOTO="openrevo_storage_end"
+KERNEL!="revo*", GOTO="openrevo_storage_end"
+
+# Probe again when somebody who wrote to the device closes it (mkfs, parted).
+OPTIONS+="watch"
+
+# Stable name of the array itself, independent of the revoN numbering.
+ENV{DEVTYPE}=="disk", ATTRS{array_uuid}=="?*", \
+  SYMLINK+="disk/by-id/openrevo-$attr{array_uuid}"
+ENV{DEVTYPE}=="partition", ATTRS{array_uuid}=="?*", \
+  SYMLINK+="disk/by-id/openrevo-$attr{array_uuid}-part%n"
+
+IMPORT{builtin}="blkid"
+
+ENV{ID_FS_USAGE}=="filesystem|other|crypto", ENV{ID_FS_UUID_ENC}=="?*", \
+  SYMLINK+="disk/by-uuid/$env{ID_FS_UUID_ENC}"
+ENV{ID_FS_USAGE}=="filesystem|other|crypto", ENV{ID_FS_LABEL_ENC}=="?*", \
+  SYMLINK+="disk/by-label/$env{ID_FS_LABEL_ENC}"
+ENV{ID_PART_ENTRY_SCHEME}=="gpt", ENV{ID_PART_ENTRY_UUID}=="?*", \
+  SYMLINK+="disk/by-partuuid/$env{ID_PART_ENTRY_UUID}"
+ENV{ID_PART_ENTRY_SCHEME}=="gpt", ENV{ID_PART_ENTRY_NAME}=="?*", \
+  SYMLINK+="disk/by-partlabel/$env{ID_PART_ENTRY_NAME}"
+
+LABEL="openrevo_storage_end"
