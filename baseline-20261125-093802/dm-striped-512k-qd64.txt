@@ -1,0 +1,27 @@
+ref: (g=0): rw=read, bs=(R) 512KiB-512KiB, (W) 512KiB-512KiB, (T) 512KiB-512KiB, ioengine=libaio, iodepth=64
+fio-3.41
+Starting 1 process
+
+ref: (groupid=0, jobs=1): err= 0: pid=214715: Wed Nov 25 09:41:05 2026
+  read: IOPS=1478, BW=739MiB/s (775MB/s)(21.7GiB/30039msec)
+    slat (usec): min=16, max=369, avg=25.74, stdev=11.01
+    clat (usec): min=10811, max=79309, avg=43258.97, stdev=2572.45
+     lat (usec): min=11162, max=79328, avg=43284.71, stdev=2569.61
+    clat percentiles (usec):
+     |  1.00th=[39060],  5.00th=[40109], 10.00th=[40633], 20.00th=[41157],
+     | 30.00th=[41681], 40.00th=[42206], 50.00th=[42730], 60.00th=[43254],
+     | 70.00th=[44303], 80.00th=[45351], 90.00th=[46400], 95.00th=[47973],
+     | 99.00th=[50070], 99.50th=[50594], 99.90th=[53216], 99.95th=[63701],
+     | 99.99th=[77071]
+   bw (  KiB/s): min=680960, max=807936, per=99.99%, avg=756718.93, stdev=32407.23, samples=60
+   iops        : min= 1330, max= 1578, avg=1477.97, stdev=63.30, samples=60
+  lat (msec)   : 20=0.05%, 50=99.01%, 100=0.94%
+  cpu          : usr=0.19%, sys=3.99%, ctx=15563, majf=0, minf=8199
+  IO depths    : 1=0.1%, 2=0.1%, 4=0.1%, 8=0.1%, 16=0.1%, 32=0.1%, >=64=99.9%
+     submit    : 0=0.0%, 4=100.0%, 8=0.0%, 16=0.0%, 32=0.0%, 64=0.0%, >=64=0.0%
+     complete  : 0=0.0%, 4=100.0%, 8=0.0%, 16=0.0%, 32=0.0%, 64=0.1%, >=64=0.0%
+     issued rwts: total=44402,0,0,0 short=0,0,0,0 dropped=0,0,0,0
+     latency   : target=0, window=0, percentile=100.00%, depth=64
+
+Run status group 0 (all jobs):
+   READ: bw=739MiB/s (775MB/s), 739MiB/s-739MiB/s (775MB/s-775MB/s), io=21.7GiB (23.3GB), run=30039-30039msec
