@@ -35,7 +35,7 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | 3 Discovery, Claim, Metadaten, Zustände | erledigt; PCI-Pfad auf der echten Karte ausgeführt (Scan, `VALIDATED`) |
 | 4 Initialisierung, Schreibpfad, Flush/FUA, Fehlerpfade | virtuell erledigt (ohne fio: eigener Verifizierer) |
 | 5 Hardware | initialisiert (512-KiB-Chunks), fio-Verify lesend und schreibend, ext4 über Modul-Neuladen geprüft; offen: Neustart, Fehlerpfade, Dauerlast |
-| 6 DKMS, Signierung | Installationsskript, DKMS-Konfiguration und systemd-Unit vorhanden; DKMS-Bau probegelaufen, Installation und Neustart auf dem Zielsystem offen |
+| 6 DKMS, Signierung | Installationsskript, DKMS-Konfiguration und systemd-Unit vorhanden; auf dem Zielsystem installiert und von Hand gestartet; Neustart und Kernel-Update offen |
 | 7 Freigabe 1.0 | offen |
 
 ## Schnellstart
