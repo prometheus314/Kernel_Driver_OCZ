@@ -76,9 +76,11 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   sequenziell (403 MiB/s) und 2 GiB zufällig in 256-KiB-Blöcken, fehlerfrei;
   anschließender Abgleich mit den Mitgliedern identisch. Wiedererkennen
   nach Modul-Neuladen, `revoctl destroy` und Neuinitialisierung mit
-  512-KiB-Chunks: in Ordnung, Lesedurchsatz danach 965 MiB/s. Noch offen auf der
-  Karte: Dateisystem, Flush/FUA unter Last, Fehler- und Entfernpfade,
-  Neustart, Dauerlast.
+  512-KiB-Chunks: in Ordnung, Lesedurchsatz danach 965 MiB/s. ext4 auf
+  `/dev/revo0`: 4 GiB Zufallsdaten und rund 29 000 Dateien geschrieben,
+  Modul entladen und neu geladen, `fsck -fn` sauber, alle SHA-256-Summen
+  stimmen, PREFLUSH+Daten-Pfad benutzt. Noch offen auf der Karte: echter
+  Neustart, Fehler- und Entfernpfade, Suspend/Resume, Dauerlast.
 - SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
 - **Durchsatzvergleich nur lesend und nur gegen dm-striped** (Gleichstand,
   siehe oben); gegen md-raid0 und schreibend ungemessen.
