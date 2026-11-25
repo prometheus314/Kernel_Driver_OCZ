@@ -1,6 +1,6 @@
 # Testprotokoll
 
-Stand 24.11.2026, Version 0.5.0.
+Stand 25.11.2026, Version 0.5.0.
 
 ## Was gelaufen ist
 
@@ -62,10 +62,12 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
 ## Was nicht gelaufen ist
 
 - **Auf der echten Karte nur gelesen:** sysfs-Inventar, Signaturen und ein
-  Baseline-Lauf (siehe [PHASE0.md](PHASE0.md)). Das Modul wurde
-  auf dem Zielsystem nie geladen (kein root in der Sitzung). Der PCI-Zweig der
-  Discovery (`revo_discover_pci`, PHY-Nummer über `scsi_transport_sas`) ist
-  kompiliert, aber nie ausgeführt: UML hat weder PCI noch SAS-Geräte.
+  Baseline-Lauf (siehe [PHASE0.md](PHASE0.md)). Das Modul wurde am
+  25.11.2026 erstmals auf dem Zielsystem geladen (Ubuntu 7.0.0-44) und hat
+  gescannt: PCI-Discovery findet die Karte `0000:06:00.0`, vier Mitglieder in
+  der Reihenfolge PHY 0/1/4/5, Zustand `VALIDATED`, keine Disk, keine
+  Kernel-Warnung. **Initialisierung und jedes I/O über `/dev/revo0` auf der
+  echten Karte stehen noch aus.**
 - SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
 - **Kein Durchsatz- oder Latenzvergleich** mit md-raid0. Ob das Ziel
   „Gleichstand“ erreicht wird, ist ungemessen.

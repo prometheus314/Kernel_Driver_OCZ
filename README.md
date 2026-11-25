@@ -6,7 +6,7 @@ zu einem Stripe-Set zusammenfasst. Die Hardware bedient weiterhin der
 unveränderte Stock-Treiber `mvsas`.
 
 **Stand: 0.5, Entwicklungsversion.** Virtuell getestet auf fünf Kerneln, auf
-der echten Karte bisher nur gelesen (Inventar über sysfs). Nicht für
+der echten Karte bisher nur geladen und gescannt (kein Schreibzugriff). Nicht für
 produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 
 ## Was es gibt
@@ -31,9 +31,9 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | 0 Inventar/Baseline | Inventar, Signaturen und erster Baseline-Lauf erledigt (altes md-Array auf den Mitgliedern gefunden); SMART und Engpassanalyse offen |
 | 1 Skelett, Layout, Spike Variante B | erledigt |
 | 2 Compat, Symbol-Liste, CI-Matrix | erledigt für GCC; Clang und sparse nicht gelaufen (nicht installiert) |
-| 3 Discovery, Claim, Metadaten, Zustände | erledigt; PCI-Pfad nur kompiliert, nicht ausgeführt |
+| 3 Discovery, Claim, Metadaten, Zustände | erledigt; PCI-Pfad auf der echten Karte ausgeführt (Scan, `VALIDATED`) |
 | 4 Initialisierung, Schreibpfad, Flush/FUA, Fehlerpfade | virtuell erledigt (ohne fio: eigener Verifizierer) |
-| 5 Hardware | **nicht begonnen** – braucht Backups und ausdrückliche Freigabe |
+| 5 Hardware | Laden und Scan erledigt; Initialisierung und Schreibtests **nicht begonnen** – brauchen ausdrückliche Freigabe |
 | 6 DKMS, Signierung | Dateien vorhanden, nicht installiert oder getestet |
 | 7 Freigabe 1.0 | offen |
 
