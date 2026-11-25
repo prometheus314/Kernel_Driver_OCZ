@@ -81,8 +81,12 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   512-KiB-Chunks: in Ordnung, Lesedurchsatz danach 965 MiB/s. ext4 auf
   `/dev/revo0`: 4 GiB Zufallsdaten und rund 29 000 Dateien geschrieben,
   Modul entladen und neu geladen, `fsck -fn` sauber, alle SHA-256-Summen
-  stimmen, PREFLUSH+Daten-Pfad benutzt. Noch offen auf der Karte: echter
-  Neustart, Fehler- und Entfernpfade, Suspend/Resume, Dauerlast.
+  stimmen, PREFLUSH+Daten-Pfad benutzt. Zwei echte Neustarts mit
+  DKMS-Modul und `openrevo.service`: Array kommt von selbst hoch; das
+  automatische Einhängen klappte erst mit der udev-Regel
+  `60-openrevo-storage.rules` (siehe packaging/README.md). Noch offen auf
+  der Karte: Fehler- und Entfernpfade, Suspend/Resume, Dauerlast,
+  Kernel-Update.
 - SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
 - **Durchsatzvergleich nur lesend und nur gegen dm-striped** (Gleichstand,
   siehe oben); gegen md-raid0 und schreibend ungemessen.
@@ -93,8 +97,7 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   installiert; KCSAN gibt es für UML nicht). Der GitHub-Workflow in
   `.github/workflows/ci.yml` ist ungetestet.
 - **`bdev_allow_write_mounted=0`**, Suspend/Resume, Controller-Reset,
-  Stromausfall, DKMS-Installation, `openrevo.service` beim Booten,
-  Secure-Boot-Signierung: ungetestet.
+  Stromausfall, Secure-Boot-Signierung: ungetestet.
 - **SMP-Nebenläufigkeit:** UML läuft mit einer CPU; lockdep prüft die
   Lock-Ordnung, echte Parallelität auf mehreren Kernen ist ungeprüft.
 - md-raid0 als zweite Referenz (nur dm-striped verglichen).
