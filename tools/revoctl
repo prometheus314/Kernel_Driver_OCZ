@@ -216,6 +216,25 @@ def cmd_release(args):
     print("%s released" % args.card)
 
 
+def cmd_destroy(args):
+    need_module()
+    need_card(args.card)
+    state = attr(args.card, "state")
+    if state != "READ_ONLY":
+        die("%s is %s; only a read-only array can be destroyed "
+            "('revoctl ro %s' first)" % (args.card, state, args.card))
+    uuid = attr(args.card, "array_uuid")
+    print("Destroying %s erases the OpenRevo metadata on all members. The\n"
+          "array and everything stored on it (file systems, data) becomes\n"
+          "unreachable. The members are blank afterwards and can be\n"
+          "initialised anew." % args.card)
+    if args.yes_destroy != uuid:
+        if input("Type the array UUID (%s) to continue: " % uuid).strip() != uuid:
+            die("not confirmed, nothing was written")
+    put(PARAMS + "destroy", "%s %s" % (args.card, uuid))
+    print("%s destroyed; 'revoctl scan' finds the members blank" % args.card)
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -233,6 +252,11 @@ def main():
     p.add_argument("--yes-erase", metavar="TOPOLOGY-ID",
                    help="non-interactive confirmation")
     p.set_defaults(fn=cmd_init)
+    p = sub.add_parser("destroy")
+    p.add_argument("card")
+    p.add_argument("--yes-destroy", metavar="ARRAY-UUID",
+                   help="non-interactive confirmation")
+    p.set_defaults(fn=cmd_destroy)
     for name, fn in (("rw", cmd_rw), ("ro", cmd_ro), ("release", cmd_release)):
         p = sub.add_parser(name)
         p.add_argument("card")

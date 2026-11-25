@@ -165,6 +165,7 @@ int revo_io_init_card(struct revo_card *card);
 void revo_io_exit_card(struct revo_card *card);
 int revo_meta_read(struct revo_member *m);
 int revo_meta_write(struct revo_member *m, const struct revo_sb_info *info);
+int revo_meta_erase(struct revo_member *m);
 
 /* revo_block.c */
 int revo_block_create(struct revo_card *card);
@@ -176,6 +177,7 @@ void revo_card_teardown(struct revo_card *card, bool failed,
 			struct list_head *dead);
 void revo_cards_destroy(struct list_head *dead);
 int revo_card_release(const char *name);
+int revo_card_destroy(const char *name, const char *confirm);
 void revo_release_all(void);
 
 /* revo_sysfs.c */

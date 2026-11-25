@@ -155,6 +155,58 @@ int revo_card_release(const char *name)
 	return ret;
 }
 
+/*
+ * Give up an array for good: erase the OpenRevo metadata of all members and
+ * release them. Only for a read-only array that nobody has open, and only
+ * with the array UUID as confirmation. The data area is not touched; the
+ * members are blank for the next scan and can be initialised anew, e.g.
+ * with a different chunk size.
+ */
+int revo_card_destroy(const char *name, const char *confirm)
+{
+	struct revo_card *card;
+	LIST_HEAD(dead);
+	char uuid[40];
+	unsigned int i;
+	int ret = 0;
+
+	mutex_lock(&revo_mutex);
+	card = revo_card_find_name(name);
+	if (!card) {
+		ret = -ENODEV;
+		goto out;
+	}
+	if (card->state != REVO_READ_ONLY || !card->disk) {
+		ret = -EINVAL;
+		goto out;
+	}
+	if (disk_openers(card->disk)) {
+		ret = -EBUSY;
+		goto out;
+	}
+	snprintf(uuid, sizeof(uuid), "%pUb", card->members[0].sb.array_uuid);
+	if (strcmp(confirm, uuid)) {
+		ret = -EPERM;
+		goto out;
+	}
+
+	dev_warn(&card->dev, "destroying array %s on request\n", uuid);
+	for (i = 0; i < card->geo.nr_members; i++) {
+		int err = revo_meta_erase(&card->members[i]);
+
+		if (err) {
+			dev_err(&card->dev, "member %u: erasing metadata failed: %d\n",
+				i, err);
+			ret = ret ? : err;
+		}
+	}
+	revo_card_teardown(card, false, &dead);
+out:
+	mutex_unlock(&revo_mutex);
+	revo_cards_destroy(&dead);
+	return ret;
+}
+
 void revo_release_all(void)
 {
 	struct revo_card *card, *tmp;

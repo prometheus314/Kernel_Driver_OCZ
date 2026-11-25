@@ -513,6 +513,39 @@ def t_foreign_metadata_guard(env):
     env.release(card)
 
 
+def t_destroy_and_reinit(env):
+    """Destroy needs read-only state and the UUID; members are blank after."""
+    env.load()
+    devs = [env.loop(12) for _ in range(4)]
+    card = env.make_array(devs)
+    uuid = env.attr(card, "array_uuid")
+    check(env.param("destroy", "%s %s" % (card, uuid)) == errno.EINVAL,
+          "destroy accepted on a writable array")
+    check(env.set_attr(card, "writable", "0") == 0, "ro")
+    check(env.param("destroy", card) == errno.EINVAL, "destroy without uuid")
+    check(env.param("destroy", "%s %s" % (card, "0" * 8 + uuid[8:]))
+          == errno.EPERM, "destroy with a wrong uuid")
+    fd = os.open("/dev/" + card, os.O_RDONLY)
+    check(env.param("destroy", "%s %s" % (card, uuid)) == errno.EBUSY,
+          "destroy accepted while the disk is open")
+    os.close(fd)
+    check(env.attr(card, "state") == "READ_ONLY", env.describe(card))
+    check(env.param("destroy", "%s %s" % (card, uuid)) == 0, "destroy")
+    check(card not in env.cards(), "card still present after destroy")
+    for d in devs:
+        fd = os.open(d, os.O_RDONLY)
+        for off in (SB_PRIMARY, SB_BACKUP):
+            check(not any(os.pread(fd, SB_SIZE, off)), "metadata left on " + d)
+        os.close(fd)
+    card = env.assemble(devs)
+    check(env.attr(card, "state") == "VALIDATED", env.describe(card))
+    check("foreign" not in env.attr(card, "reason"), env.attr(card, "reason"))
+    env.activate(card, chunk_kib=512, writable=False)
+    check(env.attr(card, "chunk_sectors") == "1024", "chunk after re-init")
+    check(env.attr(card, "array_uuid") != uuid, "uuid reused")
+    env.release(card)
+
+
 def t_read_only_rejects_writes(env):
     """READ_ONLY aggregate: every write fails, members stay untouched."""
     devs = [env.loop(16) for _ in range(4)]
@@ -1022,6 +1055,7 @@ TESTS = [
     t_test_mode_gate,
     t_blank_set_claimed_no_disk,
     t_foreign_metadata_guard,
+    t_destroy_and_reinit,
     t_read_only_rejects_writes,
     t_stripe_vs_dm_reference,
     t_stripe_vs_dm_matrix,

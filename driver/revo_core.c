@@ -580,6 +580,22 @@ static int revo_param_release(const char *val, const struct kernel_param *kp)
 	return revo_card_release(val);
 }
 
+/* "<card> <array uuid>" */
+static int revo_param_destroy(const char *val, const struct kernel_param *kp)
+{
+	char buf[80], *p, *name;
+
+	if (!revo_ready)
+		return -EBUSY;
+	if (strscpy(buf, val, sizeof(buf)) < 0)
+		return -EINVAL;
+	p = strim(buf);
+	name = strsep(&p, " ");
+	if (!p)
+		return -EINVAL;
+	return revo_card_destroy(name, strim(p));
+}
+
 static int revo_assemble_test(struct revo_topology *topo)
 {
 	int ret;
@@ -652,6 +668,10 @@ static const struct kernel_param_ops revo_release_ops = {
 	.set = revo_param_release,
 };
 
+static const struct kernel_param_ops revo_destroy_ops = {
+	.set = revo_param_destroy,
+};
+
 static const struct kernel_param_ops revo_test_scsi_host_ops = {
 	.set = revo_param_test_scsi_host,
 };
@@ -664,6 +684,8 @@ module_param_cb(scan, &revo_scan_ops, NULL, 0200);
 MODULE_PARM_DESC(scan, "Write anything: scan for supported cards and claim their members");
 module_param_cb(release, &revo_release_ops, NULL, 0200);
 MODULE_PARM_DESC(release, "Write a card name (revoN): remove the aggregate and release its members");
+module_param_cb(destroy, &revo_destroy_ops, NULL, 0200);
+MODULE_PARM_DESC(destroy, "Write '<revoN> <array uuid>': erase the metadata of a read-only, unused array and release its members");
 module_param_cb(test_scsi_host, &revo_test_scsi_host_ops, NULL, 0200);
 MODULE_PARM_DESC(test_scsi_host, "test_mode only: '<host> [<expected>]', treat a SCSI host as a card");
 module_param_cb(test_manual, &revo_test_manual_ops, NULL, 0200);

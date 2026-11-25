@@ -318,3 +318,25 @@ int revo_meta_write(struct revo_member *m, const struct revo_sb_info *info)
 		ret = blkdev_issue_flush(m->bdev);
 	return ret;
 }
+
+/* Zero both copies, primary first: a half-erased member no longer validates. */
+int revo_meta_erase(struct revo_member *m)
+{
+	static const sector_t where[] = {
+		REVO_SB_PRIMARY_SECTOR, REVO_SB_BACKUP_SECTOR,
+	};
+	struct page *page;
+	unsigned int i;
+	int ret = 0;
+
+	page = alloc_page(GFP_KERNEL | __GFP_ZERO);
+	if (!page)
+		return -ENOMEM;
+	for (i = 0; i < ARRAY_SIZE(where) && !ret; i++)
+		ret = revo_meta_io(m->bdev, where[i], page,
+				   REQ_OP_WRITE | REQ_SYNC | REQ_FUA);
+	__free_page(page);
+	if (!ret)
+		ret = blkdev_issue_flush(m->bdev);
+	return ret;
+}
