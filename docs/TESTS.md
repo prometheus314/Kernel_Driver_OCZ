@@ -93,8 +93,11 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   ausgehängt und kam nach dem Neustart sauber zurück. Folgerung in
   [BETRIEB.md](BETRIEB.md): Ruhezustand abschalten.
 - SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
-- **Durchsatzvergleich nur lesend und nur gegen dm-striped** (Gleichstand,
-  siehe oben); gegen md-raid0 und schreibend ungemessen.
+- **Durchsatzvergleich nur lesend und nur gegen dm-striped.** Gleichstand
+  mit 128-KiB-Chunks bei `iodepth=16`; bei `iodepth=64` war dm-striped
+  deutlich schneller (935 gegen 522 MiB/s, siehe [PHASE0.md](PHASE0.md)).
+  Mit 512-KiB-Chunks gegen dm-striped nicht verglichen. Gegen md-raid0 und
+  schreibend ungemessen.
 - **fio-Verify:** `fio` ist nicht installiert; die Datenprüfung macht ein
   eigener Verifizierer (Zufalls-Extents, O_DIRECT und gepuffert, Vergleich des
   gesamten Geräts mit einem Sollabbild und mit dm-striped).
