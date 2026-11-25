@@ -1,7 +1,8 @@
 # Betrieb: Bauen, Laden, Initialisieren, Wiederherstellen
 
-Version 0.5 – **nicht für produktive Daten freigegeben**. Auf echter Hardware
-wurde das Modul noch nicht geladen (siehe [TESTS.md](TESTS.md)).
+Version 0.6 – Entwicklungsversion. Die Schritt-für-Schritt-Anleitung steht
+in der [README](../README.md); hier stehen Hintergründe und Einzelheiten.
+Was auf der Karte getestet ist: [TESTS.md](TESTS.md).
 
 ## Grundsätze
 
@@ -109,7 +110,8 @@ Modulparameter beim Laden: `scan_on_load=1` (Scan direkt beim Laden),
 ## Wiederherstellung ohne das Modul
 
 Das Layout entspricht `dm-striped` mit Offset 2048. Daten sind daher mit
-Bordmitteln lesbar, z. B. bei vier Mitgliedern und 128-KiB-Chunks:
+Bordmitteln lesbar, z. B. bei vier Mitgliedern und 128-KiB-Chunks (bei
+512-KiB-Chunks `1024` statt `256`):
 
 ```bash
 # <laenge> = array_sectors aus den Metadaten bzw. 4 × member_data_sectors
@@ -126,7 +128,7 @@ Metadaten zurückspielen: `revoctl init` legt je Mitglied
 stellt den Zustand vor der Initialisierung wieder her (nur bei freigegebenem
 Aggregat).
 
-## Bekannte Einschränkungen (0.5)
+## Bekannte Einschränkungen (0.6)
 
 - **Kein Ruhezustand (Suspend) mit dieser Karte.** Der Stock-Treiber `mvsas`
   hat keine Suspend/Resume-Unterstützung (nur `probe` und `remove`). Test am
@@ -146,14 +148,15 @@ Aggregat).
 - Fehlermeldungen höherer Schichten nennen nach dem Remap ggf. das Mitglied
   (`sdX`) statt `revoN`.
 - NOWAIT-I/O über eine Chunk-Grenze liefert `EAGAIN` (Block-Layer-Verhalten).
-- Kein Booten von `revoN`, keine initramfs-Integration, kein Autostart.
+- Kein Booten von `revoN`, keine initramfs-Integration. Start beim Booten
+  nur über die ausdrücklich eingeschaltete `openrevo.service`.
 - `blkid`/`wipefs` erkennen die Mitglieder nicht als belegt.
 - Mitglieder bleiben für root über nicht-exklusive Öffnung erreichbar, sofern
   nicht mit `bdev_allow_write_mounted=0` gebootet wird.
 - Seriennummer/WWN prüft `revo-inventory` im Userspace; der Kernel erkennt
   vertauschte oder geklonte Mitglieder über die Metadaten-Identität.
 - Nur `1b85:1041` (vier Mitglieder) ist freigeschaltet.
-- Suspend/Resume und Controller-Reset sind ungetestet.
+- Controller-Reset ist ungetestet.
 
 ## Feste Installation und Start beim Booten
 
