@@ -34,7 +34,7 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | 2 Compat, Symbol-Liste, CI-Matrix | erledigt für GCC; Clang und sparse nicht gelaufen (nicht installiert) |
 | 3 Discovery, Claim, Metadaten, Zustände | erledigt; PCI-Pfad auf der echten Karte ausgeführt (Scan, `VALIDATED`) |
 | 4 Initialisierung, Schreibpfad, Flush/FUA, Fehlerpfade | virtuell erledigt (ohne fio: eigener Verifizierer) |
-| 5 Hardware | initialisiert (512-KiB-Chunks), fio-Verify lesend und schreibend, ext4 über Modul-Neuladen geprüft; Neustart geprüft; offen: Fehlerpfade, Suspend/Resume, Dauerlast |
+| 5 Hardware | initialisiert (512-KiB-Chunks), fio-Verify lesend und schreibend, ext4 über Modul-Neuladen geprüft; Neustart geprüft; **Suspend geht mit dieser Karte nicht** (mvsas, siehe BETRIEB.md); offen: Fehlerpfade, Dauerlast |
 | 6 DKMS, Signierung | Installationsskript, DKMS-Konfiguration und systemd-Unit vorhanden; auf dem Zielsystem installiert, Neustart mit automatischem Einhängen geprüft; Kernel-Update und Secure Boot offen |
 | 7 Freigabe 1.0 | offen |
 

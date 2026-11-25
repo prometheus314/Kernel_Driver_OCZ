@@ -85,8 +85,13 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   DKMS-Modul und `openrevo.service`: Array kommt von selbst hoch; das
   automatische Einhängen klappte erst mit der udev-Regel
   `60-openrevo-storage.rules` (siehe packaging/README.md). Noch offen auf
-  der Karte: Fehler- und Entfernpfade, Suspend/Resume, Dauerlast,
-  Kernel-Update.
+  der Karte: Fehler- und Entfernpfade, Dauerlast, Kernel-Update.
+- **Suspend/Resume: nicht bestanden, Ursache unterhalb von OpenRevo.** Mit
+  freigegebenem Array 30 s Suspend-to-RAM; danach friert der erste
+  Lesezugriff auf ein Mitglied den Rechner ein (harter Neustart nötig, kein
+  Kernel-Log). `mvsas` hat keine Resume-Routine. Das Dateisystem war vorher
+  ausgehängt und kam nach dem Neustart sauber zurück. Folgerung in
+  [BETRIEB.md](BETRIEB.md): Ruhezustand abschalten.
 - SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
 - **Durchsatzvergleich nur lesend und nur gegen dm-striped** (Gleichstand,
   siehe oben); gegen md-raid0 und schreibend ungemessen.
@@ -96,7 +101,7 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
 - **Clang, sparse, KCSAN:** nicht gelaufen (Clang und sparse nicht
   installiert; KCSAN gibt es für UML nicht). Der GitHub-Workflow in
   `.github/workflows/ci.yml` ist ungetestet.
-- **`bdev_allow_write_mounted=0`**, Suspend/Resume, Controller-Reset,
+- **`bdev_allow_write_mounted=0`**, Controller-Reset,
   Stromausfall, Secure-Boot-Signierung: ungetestet.
 - **SMP-Nebenläufigkeit:** UML läuft mit einer CPU; lockdep prüft die
   Lock-Ordnung, echte Parallelität auf mehreren Kernen ist ungeprüft.
