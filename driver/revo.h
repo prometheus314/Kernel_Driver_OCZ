@@ -23,7 +23,7 @@
 #include "revo_layout.h"
 
 #define REVO_NAME		"openrevo"
-#define REVO_VERSION		"0.5.0"
+#define REVO_VERSION		"0.6.0"
 #define REVO_MAX_CARDS		16
 #define REVO_MINORS		16
 #define REVO_TOPO_ID_LEN	48

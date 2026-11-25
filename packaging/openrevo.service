@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0
+# OpenRevo: bring up the arrays named in /etc/openrevo/arrays.conf.
+#
+# Does nothing unless that file exists ('revoctl autostart CARD rw|ro').
+# Never initialises anything: an array that is missing or locked makes the
+# unit fail, it is not repaired.
+#
+# A file system on the array belongs in /etc/fstab with
+#   nofail,x-systemd.requires=openrevo.service
+# so that it is mounted after this unit and unmounted before it stops.
+
+[Unit]
+Description=OpenRevo RevoDrive arrays
+ConditionPathExists=/etc/openrevo/arrays.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/revoctl up --timeout 60
+ExecStop=/usr/local/sbin/revoctl down
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
