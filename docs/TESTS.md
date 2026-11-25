@@ -66,11 +66,16 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   25.11.2026 erstmals auf dem Zielsystem geladen (Ubuntu 7.0.0-44) und hat
   gescannt: PCI-Discovery findet die Karte `0000:06:00.0`, vier Mitglieder in
   der Reihenfolge PHY 0/1/4/5, Zustand `VALIDATED`, keine Disk, keine
-  Kernel-Warnung. **Initialisierung und jedes I/O über `/dev/revo0` auf der
-  echten Karte stehen noch aus.**
+  Kernel-Warnung. Am selben Tag initialisiert (128-KiB-Chunks,
+  447,2 GiB, Metadaten auf allen Mitgliedern `ok/ok`) und lesend geprüft:
+  `tools/revo-verify-read` vergleicht 2000 Zufallsbereiche (1,4 GiB) über
+  `/dev/revo0` mit den Mitgliedern – identisch. Lesedurchsatz 526 MiB/s
+  (`bs=1M`, `iodepth=16`), gleich dem dm-striped-Referenzlauf (526 MiB/s);
+  `split_fallback` blieb 0. **Schreiben über `/dev/revo0` auf der echten
+  Karte steht noch aus.**
 - SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
-- **Kein Durchsatz- oder Latenzvergleich** mit md-raid0. Ob das Ziel
-  „Gleichstand“ erreicht wird, ist ungemessen.
+- **Durchsatzvergleich nur lesend und nur gegen dm-striped** (Gleichstand,
+  siehe oben); gegen md-raid0 und schreibend ungemessen.
 - **fio-Verify:** `fio` ist nicht installiert; die Datenprüfung macht ein
   eigener Verifizierer (Zufalls-Extents, O_DIRECT und gepuffert, Vergleich des
   gesamten Geräts mit einem Sollabbild und mit dm-striped).

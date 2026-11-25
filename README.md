@@ -17,6 +17,7 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | `tools/revo-inventory` | nur lesendes Inventar mit dynamischer PCI-Zuordnung |
 | `tools/revoctl` | Scan, Status, Initialisierung, rw/ro, Freigabe |
 | `tools/revo-baseline` | Phase-0-Messung, ausschließlich lesend |
+| `tools/revo-verify-read` | lesender Abgleich von `/dev/revoN` mit den Mitgliedern |
 | `tests/unit/` | Layout-Bibliothek als Userspace-Programm (ASan/UBSan), dieselbe Datei läuft als KUnit |
 | `tests/tools/` | Tests des Inventarwerkzeugs gegen simulierte sysfs-Bäume |
 | `tests/virtual/` | Modultests auf Loop-, device-mapper- und scsi_debug-Geräten |
@@ -33,7 +34,7 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | 2 Compat, Symbol-Liste, CI-Matrix | erledigt für GCC; Clang und sparse nicht gelaufen (nicht installiert) |
 | 3 Discovery, Claim, Metadaten, Zustände | erledigt; PCI-Pfad auf der echten Karte ausgeführt (Scan, `VALIDATED`) |
 | 4 Initialisierung, Schreibpfad, Flush/FUA, Fehlerpfade | virtuell erledigt (ohne fio: eigener Verifizierer) |
-| 5 Hardware | Laden und Scan erledigt; Initialisierung und Schreibtests **nicht begonnen** – brauchen ausdrückliche Freigabe |
+| 5 Hardware | initialisiert, lesend geprüft (Daten identisch, Durchsatz gleich dm-striped); Schreibtests **nicht begonnen** |
 | 6 DKMS, Signierung | Dateien vorhanden, nicht installiert oder getestet |
 | 7 Freigabe 1.0 | offen |
 
