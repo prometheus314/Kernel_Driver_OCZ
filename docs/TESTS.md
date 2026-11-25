@@ -9,13 +9,13 @@ Stand 25.11.2026, Version 0.5.0.
 | Layout-Bibliothek, Userspace mit ASan/UBSan (`make -C tests/unit check`) | 13 Fälle | bestanden |
 | Layout-Bibliothek, KUnit im Kernel (dieselbe Datei) | 13 Fälle, auf jedem Matrix-Kernel | bestanden |
 | Inventarwerkzeug gegen simulierte sysfs-Bäume | 18 Fälle | bestanden |
-| Modultests in User Mode Linux mit KASAN, lockdep, DEBUG_OBJECTS, DEBUG_ATOMIC_SLEEP | 20 Tests je Kernel | bestanden auf allen fünf Kerneln |
+| Modultests in User Mode Linux mit KASAN, lockdep, DEBUG_OBJECTS, DEBUG_ATOMIC_SLEEP | 21 Tests je Kernel | bestanden auf allen fünf Kerneln |
 | Modulbau gegen Ubuntu 7.0.0-44-generic, GCC 15.2, `W=1` | – | ohne Warnung |
 | `checkpatch.pl --strict` | Treiberquellen | keine Fehler außer zwei Fehlalarmen zur `__has_include`-Zeile in `compat/revo_crc32c.h`; die `kmalloc_obj`-Hinweise sind bewusst nicht umgesetzt (gibt es nicht in jedem 6.12) |
 
 ### Kernel-Matrix
 
-| Kernel | Rolle | Bau (`W=1`) | 20 Modultests | Compat-Schalter |
+| Kernel | Rolle | Bau (`W=1`) | 21 Modultests | Compat-Schalter |
 |---|---|---|---|---|
 | 6.12.119 | Untergrenze, LTS | ok | bestanden | keiner gesetzt (alte API-Pfade) |
 | 6.18.65 | LTS | ok | bestanden | beide gesetzt |
@@ -27,7 +27,7 @@ Stand 25.11.2026, Version 0.5.0.
 „longterm“; die Annahme des Plans, 7.3 werde die nächste LTS-Version, ist
 weiterhin unbestätigt.
 
-### Die 20 Modultests (`tests/virtual/run.py`)
+### Die 21 Modultests (`tests/virtual/run.py`)
 
 Nach jedem Test wird das Kernel-Log auf KASAN-, lockdep-, WARN- und
 BUG-Meldungen geprüft; das Modul wird in jedem Test neu geladen und entladen.
@@ -39,6 +39,7 @@ BUG-Meldungen geprüft; das Modul wird in jedem Test neu geladen und entladen.
 | `t_test_mode_gate` | Test-Provider ohne `test_mode=1` gesperrt |
 | `t_blank_set_claimed_no_disk` | leerer Satz: `VALIDATED`, exklusiv beansprucht (auch gegen dm), keine Disk, kein Byte verändert; falsche Bestätigung abgelehnt |
 | `t_foreign_metadata_guard` | fremde Daten an der Metadatenstelle (z. B. md-Superblock): einfache Bestätigung abgelehnt, nichts geschrieben |
+| `t_destroy_and_reinit` | Auflösen nur schreibgeschützt, ungeöffnet und mit UUID; danach Mitglieder leer, Neuinitialisierung mit anderer Chunk-Größe |
 | `t_read_only_rejects_writes` | `READ_ONLY`: Schreibzugriffe scheitern, Mitglieder unverändert, kein Discard/Write-Zeroes |
 | `t_stripe_vs_dm_reference` | 4 Mitglieder, 128 KiB: bytegenau gegen dm-striped, in beide Richtungen |
 | `t_stripe_vs_dm_matrix` | 2/3/4/5/8 Mitglieder, 4 KiB … 512 KiB Chunks, bytegenau gegen dm-striped |
@@ -71,8 +72,11 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   `tools/revo-verify-read` vergleicht 2000 Zufallsbereiche (1,4 GiB) über
   `/dev/revo0` mit den Mitgliedern – identisch. Lesedurchsatz 526 MiB/s
   (`bs=1M`, `iodepth=16`), gleich dem dm-striped-Referenzlauf (526 MiB/s);
-  `split_fallback` blieb 0. **Schreiben über `/dev/revo0` auf der echten
-  Karte steht noch aus.**
+  `split_fallback` blieb 0. Schreibtest mit fio-Verify (crc32c): 8 GiB
+  sequenziell (403 MiB/s) und 2 GiB zufällig in 256-KiB-Blöcken, fehlerfrei;
+  anschließender Abgleich mit den Mitgliedern identisch. Noch offen auf der
+  Karte: Dateisystem, Flush/FUA unter Last, Fehler- und Entfernpfade,
+  Neustart, Dauerlast.
 - SMART und die Engpassanalyse (`perf`, `blktrace`): offen.
 - **Durchsatzvergleich nur lesend und nur gegen dm-striped** (Gleichstand,
   siehe oben); gegen md-raid0 und schreibend ungemessen.
