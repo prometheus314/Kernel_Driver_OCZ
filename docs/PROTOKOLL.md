@@ -11,19 +11,33 @@ dem Stock-Treiber mvsas, je 234 441 648 Sektoren, an PHY 0/1/4/5.
 ## Zur Git-Historie
 
 Das Repository wurde erst am 25.11.2026 nach den Hardware-Tests angelegt.
-Die Commits sind **nachträglich rekonstruiert**: Der Quellcode wurde aus dem
-Endstand schrittweise zurückgerechnet, indem die einzelnen, im
-Sitzungsprotokoll festgehaltenen Änderungen rückwärts angewendet wurden.
+Die Commits sind **nachträglich aufgebaut**, und zwar aus zwei Quellen:
 
-- Die Code-Stände der Schritte (Treiber, Werkzeuge, Tests, Packaging) sind
-  so wiederhergestellt; der älteste Stand und zwei Zwischenstände wurden
-  zur Kontrolle gegen den Host-Kernel gebaut.
-- Die Dokumentation ist nicht schrittweise rekonstruiert, sondern im
-  Endstand in eigenen Commits enthalten.
-- Alle Commits tragen das Datum der Repository-Anlage, nicht das der
-  ursprünglichen Arbeit. Die tatsächliche Reihenfolge und die Zeiten stehen
-  unten.
+- **Sicherungskopien der Sitzung.** Für 14 Dateien (Treiberquellen,
+  `tools/revoctl`, `tools/revo-inventory`, `tests/virtual/run.py`,
+  `README.md`, `docs/TESTS.md`) lagen Kopien mit Zeitstempel vor, jeweils
+  vom Stand zu Beginn eines Arbeitsschritts. Diese Stände sind bytegenau in
+  der Historie enthalten.
+- **Zurückgerechnete Änderungen.** Die übrigen Code-Stände wurden aus dem
+  Endstand zurückgerechnet, indem die im Sitzungsprotokoll festgehaltenen
+  Änderungen rückwärts angewendet wurden. Für die 14 Dateien oben stimmt das
+  Ergebnis an jedem Zeitpunkt mit den Sicherungskopien überein.
+
+Was die Historie zeigt und was nicht:
+
+- Die Commits tragen den Zeitpunkt der ursprünglichen Arbeit (UTC), auf den
+  Arbeitsschritt genau, nicht auf die Minute. Die erste Umsetzung vom
+  24.11. (15:19 bis 19:12 Uhr) ist nur als Endstand von 19:12 Uhr bekannt;
+  ihre sieben Commits sind nach Bestandteilen gegliedert, nicht nach der
+  Reihenfolge des Schreibens.
+- `README.md` und `docs/TESTS.md` sind in allen Zwischenständen enthalten.
+- Von `docs/BETRIEB.md`, `docs/PHASE0.md`, `docs/LAYOUT.md`,
+  `docs/API-SPIKE.md`, `packaging/README.md`, `CHANGELOG.md` und diesem
+  Protokoll sind keine Zwischenstände erhalten; sie stehen mit dem Stand
+  vom 25.11. in der Historie.
 - `revo-verify-read` ist nur in der korrigierten Fassung enthalten.
+- Änderungen am Rechner selbst (fstab, udev, systemd, die SSDs) stehen
+  nicht in Git, sondern in der Tabelle am Ende dieses Protokolls.
 
 ## 24.11.2026 – Umsetzung des Plans (Version 0.5.0)
 
