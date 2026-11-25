@@ -22,7 +22,8 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | `tests/tools/` | Tests des Inventarwerkzeugs gegen simulierte sysfs-Bäume |
 | `tests/virtual/` | Modultests auf Loop-, device-mapper- und scsi_debug-Geräten |
 | `ci/` | Kernel-Matrix in User Mode Linux (ohne root), GitHub-Workflow |
-| `docs/` | [Betrieb](docs/BETRIEB.md), [Layout](docs/LAYOUT.md), [API-Spike](docs/API-SPIKE.md), [Phase 0](docs/PHASE0.md), [Tests](docs/TESTS.md) |
+| `docs/` | [Betrieb](docs/BETRIEB.md), [Layout](docs/LAYOUT.md), [API-Spike](docs/API-SPIKE.md), [Phase 0](docs/PHASE0.md), [Tests](docs/TESTS.md), [Protokoll](docs/PROTOKOLL.md) |
+| `CHANGELOG.md` | [Änderungen je Version](CHANGELOG.md) |
 | `packaging/` | [Installation](packaging/README.md): DKMS, systemd-Unit, optionale udev-Regeln |
 
 ## Stand der Phasen aus dem Plan
