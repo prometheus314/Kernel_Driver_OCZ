@@ -5,7 +5,7 @@ eigenständiges Linux-Kernelmodul, das die SSD-Mitglieder der Karte im Kernel
 zu einem Stripe-Set zusammenfasst. Die Hardware bedient weiterhin der
 unveränderte Stock-Treiber `mvsas`.
 
-**Stand: 0.5, Entwicklungsversion.** Virtuell getestet auf fünf Kerneln, auf
+**Stand: 0.6, Entwicklungsversion.** Virtuell getestet auf fünf Kerneln, auf
 der echten Karte bisher nur geladen und gescannt (kein Schreibzugriff). Nicht für
 produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 
@@ -23,7 +23,7 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | `tests/virtual/` | Modultests auf Loop-, device-mapper- und scsi_debug-Geräten |
 | `ci/` | Kernel-Matrix in User Mode Linux (ohne root), GitHub-Workflow |
 | `docs/` | [Betrieb](docs/BETRIEB.md), [Layout](docs/LAYOUT.md), [API-Spike](docs/API-SPIKE.md), [Phase 0](docs/PHASE0.md), [Tests](docs/TESTS.md) |
-| `packaging/` | DKMS-Konfiguration, optionale udev-Regeln |
+| `packaging/` | [Installation](packaging/README.md): DKMS, systemd-Unit, optionale udev-Regeln |
 
 ## Stand der Phasen aus dem Plan
 
@@ -35,7 +35,7 @@ produktive Daten. Plan und Begründungen: [OCZ_PLAN.md](OCZ_PLAN.md).
 | 3 Discovery, Claim, Metadaten, Zustände | erledigt; PCI-Pfad auf der echten Karte ausgeführt (Scan, `VALIDATED`) |
 | 4 Initialisierung, Schreibpfad, Flush/FUA, Fehlerpfade | virtuell erledigt (ohne fio: eigener Verifizierer) |
 | 5 Hardware | initialisiert (512-KiB-Chunks), fio-Verify lesend und schreibend, ext4 über Modul-Neuladen geprüft; offen: Neustart, Fehlerpfade, Dauerlast |
-| 6 DKMS, Signierung | Dateien vorhanden, nicht installiert oder getestet |
+| 6 DKMS, Signierung | Installationsskript, DKMS-Konfiguration und systemd-Unit vorhanden; DKMS-Bau probegelaufen, Installation und Neustart auf dem Zielsystem offen |
 | 7 Freigabe 1.0 | offen |
 
 ## Schnellstart

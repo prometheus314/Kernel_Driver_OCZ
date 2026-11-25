@@ -1,6 +1,6 @@
 # Testprotokoll
 
-Stand 25.11.2026, Version 0.5.0.
+Stand 25.11.2026, Version 0.6.0.
 
 ## Was gelaufen ist
 
@@ -9,6 +9,8 @@ Stand 25.11.2026, Version 0.5.0.
 | Layout-Bibliothek, Userspace mit ASan/UBSan (`make -C tests/unit check`) | 13 Fälle | bestanden |
 | Layout-Bibliothek, KUnit im Kernel (dieselbe Datei) | 13 Fälle, auf jedem Matrix-Kernel | bestanden |
 | Inventarwerkzeug gegen simulierte sysfs-Bäume | 18 Fälle | bestanden |
+| `revoctl autostart/up/down` gegen simuliertes sysfs | 10 Fälle | bestanden |
+| DKMS-Bau (`dkms build`, ohne root, eigener Baum) gegen Ubuntu 7.0.0-44 | – | Modul gebaut |
 | Modultests in User Mode Linux mit KASAN, lockdep, DEBUG_OBJECTS, DEBUG_ATOMIC_SLEEP | 21 Tests je Kernel | bestanden auf allen fünf Kerneln |
 | Modulbau gegen Ubuntu 7.0.0-44-generic, GCC 15.2, `W=1` | – | ohne Warnung |
 | `checkpatch.pl --strict` | Treiberquellen | keine Fehler außer zwei Fehlalarmen zur `__has_include`-Zeile in `compat/revo_crc32c.h`; die `kmalloc_obj`-Hinweise sind bewusst nicht umgesetzt (gibt es nicht in jedem 6.12) |
@@ -91,7 +93,8 @@ jetzt gezielt geprüft werden: geteilte Speicher von scsi_debug-Targets
   installiert; KCSAN gibt es für UML nicht). Der GitHub-Workflow in
   `.github/workflows/ci.yml` ist ungetestet.
 - **`bdev_allow_write_mounted=0`**, Suspend/Resume, Controller-Reset,
-  Stromausfall, DKMS-Installation, Secure-Boot-Signierung: ungetestet.
+  Stromausfall, DKMS-Installation, `openrevo.service` beim Booten,
+  Secure-Boot-Signierung: ungetestet.
 - **SMP-Nebenläufigkeit:** UML läuft mit einer CPU; lockdep prüft die
   Lock-Ordnung, echte Parallelität auf mehreren Kernen ist ungeprüft.
 - md-raid0 als zweite Referenz (nur dm-striped verglichen).
