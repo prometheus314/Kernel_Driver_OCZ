@@ -8,10 +8,15 @@ revoctl - control the OpenRevo kernel module.
   revoctl init CARD ...          write OpenRevo metadata (explicit, guarded)
   revoctl rw CARD | ro CARD      allow / forbid writes to the aggregate
   revoctl release CARD           remove the aggregate, release its members
+  revoctl destroy CARD           erase the OpenRevo metadata of an array
+  revoctl autostart CARD rw|ro|off   what `up` does with this array
+  revoctl up | down              bring the configured arrays up / all down
+                                 (used by openrevo.service)
 
 Nothing here happens automatically. `init` is the only command that leads to
 writes on the members; it saves the first MiB of every member beforehand and
-asks for the card's topology ID as confirmation.
+asks for the card's topology ID as confirmation. `up` only touches arrays
+that were named with `autostart` before.
 """
 
 import argparse
@@ -21,9 +26,12 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 CLASS = "/sys/class/openrevo/"
 PARAMS = "/sys/module/openrevo/parameters/"
+DEV = "/dev/"
+CONF = "/etc/openrevo/arrays.conf"
 HEAD_BYTES = 1 << 20            # metadata area in front of the data offset
 
 
@@ -36,11 +44,19 @@ def attr(card, name):
         return f.read().strip()
 
 
-def put(path, value):
+def try_put(path, value):
+    """Write to sysfs; returns None or the OSError."""
     try:
         with open(path, "w") as f:
             f.write(value)
     except OSError as e:
+        return e
+    return None
+
+
+def put(path, value):
+    e = try_put(path, value)
+    if e:
         hint = {
             errno.EBUSY: "device is in use",
             errno.EPERM: "wrong confirmation",
@@ -235,7 +251,132 @@ def cmd_destroy(args):
     print("%s destroyed; 'revoctl scan' finds the members blank" % args.card)
 
 
-def main():
+def conf_read():
+    """{array uuid: "rw" | "ro"} from the autostart configuration."""
+    out = {}
+    try:
+        with open(CONF) as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return out
+    for n, line in enumerate(lines, 1):
+        words = line.split("#")[0].split()
+        if not words:
+            continue
+        if len(words) != 2 or words[1] not in ("rw", "ro"):
+            die("%s line %d: expected '<array uuid> rw|ro'" % (CONF, n))
+        out[words[0].lower()] = words[1]
+    return out
+
+
+def conf_write(conf):
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    tmp = CONF + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("# OpenRevo arrays that 'revoctl up' (openrevo.service) brings up.\n"
+                "# <array uuid> rw|ro   - edit with 'revoctl autostart'\n")
+        for uuid in sorted(conf):
+            f.write("%s %s\n" % (uuid, conf[uuid]))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, CONF)
+
+
+def arrays():
+    """{array uuid: card} for every card that currently has a disk."""
+    out = {}
+    for card in cards():
+        if attr(card, "state") in ("READ_ONLY", "ACTIVE"):
+            out[attr(card, "array_uuid").lower()] = card
+    return out
+
+
+def cmd_autostart(args):
+    need_module()
+    need_card(args.card)
+    uuid = attr(args.card, "array_uuid").lower()
+    if not uuid:
+        die("%s has no array (state %s)" % (args.card, attr(args.card, "state")))
+    conf = conf_read()
+    if args.mode == "off":
+        conf.pop(uuid, None)
+    else:
+        conf[uuid] = args.mode
+    conf_write(conf)
+    print("%s (array %s): autostart %s" % (args.card, uuid, args.mode))
+
+
+def cmd_up(args):
+    """Load the module, scan until the configured arrays are there, set rw."""
+    conf = conf_read()
+    if not conf:
+        print("revoctl up: no arrays configured in %s, nothing to do" % CONF)
+        return
+    if not os.path.isdir(PARAMS):
+        subprocess.run(["modprobe", "openrevo"], check=False)
+        need_module()
+
+    # The members appear some time after mvsas has probed the card.
+    deadline = time.monotonic() + args.timeout
+    while True:
+        put(PARAMS + "scan", "1")
+        found = arrays()
+        missing = [u for u in conf if u not in found]
+        if not missing or time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+
+    failed = bool(missing)
+    for uuid in missing:
+        print("revoctl up: array %s not found" % uuid, file=sys.stderr)
+    for card in cards():
+        if attr(card, "state") not in ("READ_ONLY", "ACTIVE"):
+            print("revoctl up: %s is %s: %s" % (card, attr(card, "state"),
+                                               attr(card, "reason")),
+                  file=sys.stderr)
+    for uuid, card in sorted(found.items()):
+        mode = conf.get(uuid)
+        if mode is None:
+            continue        # not ours to change: stays as it is
+        if mode == "rw" and attr(card, "state") != "ACTIVE":
+            e = try_put(os.path.join(CLASS, card, "writable"), "1")
+            if e:
+                print("revoctl up: %s: cannot enable writes: %s"
+                      % (card, e.strerror), file=sys.stderr)
+                failed = True
+                continue
+        while not os.path.exists(DEV + card) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        print("%s: %s (array %s)" % (card, attr(card, "state"), uuid))
+    if failed:
+        sys.exit(1)
+
+
+def cmd_down(_args):
+    """Make every array read-only and release its members."""
+    if not os.path.isdir(PARAMS):
+        return
+    failed = False
+    for card in cards():
+        if attr(card, "state") == "ACTIVE":
+            e = try_put(os.path.join(CLASS, card, "writable"), "0")
+            if e:
+                print("revoctl down: %s stays up: %s (still mounted or open?)"
+                      % (card, e.strerror), file=sys.stderr)
+                failed = True
+                continue
+        e = try_put(PARAMS + "release", card)
+        if e:
+            print("revoctl down: %s not released: %s" % (card, e.strerror),
+                  file=sys.stderr)
+            failed = True
+        else:
+            print("%s released" % card)
+    if failed:
+        sys.exit(1)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -261,7 +402,16 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("card")
         p.set_defaults(fn=fn)
-    args = ap.parse_args()
+    p = sub.add_parser("autostart")
+    p.add_argument("card")
+    p.add_argument("mode", choices=("rw", "ro", "off"))
+    p.set_defaults(fn=cmd_autostart)
+    p = sub.add_parser("up")
+    p.add_argument("--timeout", type=float, default=60,
+                   help="seconds to wait for the configured arrays (default 60)")
+    p.set_defaults(fn=cmd_up)
+    sub.add_parser("down").set_defaults(fn=cmd_down)
+    args = ap.parse_args(argv)
     args.fn(args)
 
 
