@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""Read-only cross-check: does /dev/revoN return what the members hold?
+
+Reads random extents through the array and the same bytes directly from the
+members (computed with the documented layout, docs/LAYOUT.md) and compares.
+Opens everything O_RDONLY | O_DIRECT; writes nothing. O_DIRECT matters: the
+page cache of a member does not see what was written through the array (and
+the other way round), a buffered comparison reports stale data.
+
+usage: sudo python3 tools/revo-verify-read [revo0] [-n EXTENTS] [--seed N]
+"""
+import argparse
+import mmap
+import os
+import random
+import sys
+
+DATA_OFFSET = 2048  # sectors
+
+
+def ropen(path):
+    try:
+        return os.open(path, os.O_RDONLY | os.O_DIRECT)
+    except OSError:
+        return os.open(path, os.O_RDONLY)   # plain files in the self-test
+
+
+def pread(fd, length, offset):
+    """Read into a page-aligned buffer, as O_DIRECT requires."""
+    buf = mmap.mmap(-1, length)
+    try:
+        n = os.preadv(fd, [buf], offset)
+        return buf[:n]
+    finally:
+        buf.close()
+
+
+def expected(fds, chunk, sector, count):
+    """Bytes of array sectors [sector, sector+count) read from the members."""
+    out = bytearray()
+    n = len(fds)
+    while count:
+        c, off = divmod(sector, chunk)
+        run = min(count, chunk - off)
+        msec = (c // n) * chunk + off + DATA_OFFSET
+        out += pread(fds[c % n], run * 512, msec * 512)
+        sector += run
+        count -= run
+    return bytes(out)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("card", nargs="?", default="revo0")
+    p.add_argument("-n", type=int, default=2000, help="number of extents")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--array", help="test only: array file instead of /dev/CARD")
+    p.add_argument("--members", help="test only: comma-separated member files")
+    p.add_argument("--chunk-sectors", type=int)
+    p.add_argument("--array-sectors", type=int)
+    a = p.parse_args()
+
+    if a.members:
+        array, members = a.array, a.members.split(",")
+        chunk, total = a.chunk_sectors, a.array_sectors
+    else:
+        base = "/sys/class/openrevo/%s/" % a.card
+        rd = lambda n: open(base + n).read().strip()
+        if rd("state") not in ("READ_ONLY", "ACTIVE"):
+            sys.exit("%s is %s, no array to read" % (a.card, rd("state")))
+        chunk, total = int(rd("chunk_sectors")), int(rd("array_sectors"))
+        members = ["/dev/" + l.split()[2] for l in rd("members").splitlines()]
+        array = "/dev/" + a.card
+
+    afd = ropen(array)
+    fds = [ropen(m) for m in members]
+    rng = random.Random(a.seed)
+    done = 0
+    for i in range(a.n):
+        count = rng.choice((1, 8, chunk - 1, chunk, chunk + 1, 3 * chunk + 5,
+                            2048, 8192))
+        count = min(count, total // 2)
+        # the first and the last extents sit at the edges of the array
+        if i == 0:
+            sector = 0
+        elif i == 1:
+            sector = total - count
+        else:
+            sector = rng.randrange(0, total - count)
+        got = pread(afd, count * 512, sector * 512)
+        want = expected(fds, chunk, sector, count)
+        if got != want:
+            bad = next(j for j in range(min(len(got), len(want)))
+                       if got[j] != want[j]) if len(got) == len(want) else -1
+            sys.exit("MISMATCH at array sector %d (+%d sectors), first "
+                     "differing byte %d, lengths %d/%d"
+                     % (sector, count, bad, len(got), len(want)))
+        done += count
+    zero = "" if any(pread(afd, 1 << 20, 0)) else " (start of array is all zeroes)"
+    print("ok: %d extents, %.1f MiB compared, %d members, chunk %d sectors%s"
+          % (a.n, done / 2048, len(fds), chunk, zero))
+
+
+if __name__ == "__main__":
+    main()
