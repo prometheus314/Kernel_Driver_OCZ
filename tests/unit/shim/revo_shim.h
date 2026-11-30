@@ -1,5 +1,7 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * Just enough of the kernel headers to compile driver/revo_layout.c and its
  * KUnit test file as an ordinary program. Not used by the kernel build.
  */

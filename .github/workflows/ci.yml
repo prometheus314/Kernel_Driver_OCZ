@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 # Not exercised yet: the same steps were run by hand (see docs/TESTS.md).
 name: ci
 on: [push, pull_request]

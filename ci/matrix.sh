@@ -1,5 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 #
 # Build OpenRevo against every kernel of the support window and run the
 # virtual tests on each (User Mode Linux, no root).
@@ -13,8 +14,16 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -gt 0 ] || set -- lts:6.12 lts:6.18 lts:7.0 lts:7.3 mainline
 
+# Userspace tests first (layout library, tools): cheap, no kernel needed.
 status=0
-summary=
+if make -s -C "$here/.." check; then
+	summary="
+userspace tests: PASS"
+else
+	summary="
+userspace tests: FAIL"
+	status=1
+fi
 for want in "$@"; do
 	src=$(sh "$here/fetch-kernel.sh" "$want") || { status=1; continue; }
 	if sh "$here/uml.sh" "$src" all; then

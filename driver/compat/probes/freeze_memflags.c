@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (C) 2026 Melowsyne Unipessoal Lda */
 /* REVO_HAVE_FREEZE_MEMFLAGS: blk_mq_freeze_queue() returns memalloc flags. */
 #include <linux/module.h>
 #include <linux/blk-mq.h>

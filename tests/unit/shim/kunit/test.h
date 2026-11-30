@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Melowsyne Unipessoal Lda */
 /* The subset of the KUnit API that revo_layout_test.c uses. */
 #ifndef REVO_SHIM_KUNIT_H
 #define REVO_SHIM_KUNIT_H

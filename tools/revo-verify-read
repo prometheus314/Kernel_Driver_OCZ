@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 """Read-only cross-check: does /dev/revoN return what the members hold?
 
 Reads random extents through the array and the same bytes directly from the

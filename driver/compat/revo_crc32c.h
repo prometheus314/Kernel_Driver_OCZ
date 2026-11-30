@@ -1,5 +1,7 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * crc32c() moved from <linux/crc32c.h> (libcrc32c) into <linux/crc32.h>
  * after v6.12; the old header became an empty wrapper and may disappear.
  */

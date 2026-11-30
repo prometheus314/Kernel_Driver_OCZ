@@ -19,6 +19,3 @@ __pycache__/
 
 # Contains serial numbers and WWNs of the members
 baseline-*/inventory.json
-
-# Local note how to resume the working session
-Session.md

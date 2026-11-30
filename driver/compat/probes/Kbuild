@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 # Compile probes: each object either builds against this kernel or it does not.
 obj-m := $(patsubst %.c,%.o,$(notdir $(wildcard $(src)/*.c)))
 ccflags-y += -Werror

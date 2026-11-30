@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 """
 Tests for the autostart part of tools/revoctl (autostart, up, down) against a
 fake sysfs tree: no module, no root. The fake does not react to writes, so
@@ -22,7 +23,7 @@ spec = importlib.util.spec_from_loader("revoctl", loader)
 ctl = importlib.util.module_from_spec(spec)
 loader.exec_module(ctl)
 
-U1 = "59fbfd9e-e65a-64b8-a96d-6ad1fe4aee87"
+U1 = "0f1e2d3c-4b5a-4697-8877-665544332211"
 U2 = "11111111-2222-3333-4444-555555555555"
 
 

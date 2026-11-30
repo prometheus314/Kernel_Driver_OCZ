@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * OpenRevo - striping geometry and metadata validation.
  *
  * Pure functions only: no I/O, no allocation, no locking.

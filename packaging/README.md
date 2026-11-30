@@ -1,90 +1,94 @@
-# Feste Installation: DKMS, Werkzeuge, systemd
+# Permanent installation: DKMS, tools, systemd
 
-Stand 25.11.2026: Dateien geschrieben; der DKMS-Bau ist ohne root gegen
-Ubuntu 7.0.0-44 probegelaufen, `revoctl up/down/autostart` gegen ein
-simuliertes sysfs getestet. Auf dem Zielsystem installiert (DKMS baut und
-signiert, `modprobe` lädt 0.6.0), `openrevo.service` von Hand gestartet
-(Array `ACTIVE`), fstab-Eintrag eingehängt, Prüfsummen stimmen.
+Status as of 2026-11-25: files written; the DKMS build has been trial-run
+without root against Ubuntu 7.0.0-44, `revoctl up/down/autostart` tested
+against a simulated sysfs. Installed on the target system (DKMS builds and
+signs, `modprobe` loads 0.6.0), `openrevo.service` started by hand
+(array `ACTIVE`), fstab entry mounted, checksums match.
 
-Neustart-Test am 25.11.2026: Beim ersten Versuch kam das Array hoch, das
-Dateisystem aber nicht (fehlender `by-uuid`-Link, siehe udev-Regel unten).
-Mit `60-openrevo-storage.rules` beim zweiten Neustart: Unit nach 2,3 s
-fertig, `fsck` und Einhängen von `/mnt/revo` automatisch, keine
-Kernel-Warnung. **Ein Kernel-Update mit DKMS-Neubau steht noch aus.**
+Reboot test on 2026-11-25: on the first attempt the array came up, but the
+file system did not (missing `by-uuid` link, see udev rule below).
+With `60-openrevo-storage.rules` on the second reboot: unit finished after
+2.3 s, `fsck` and mounting of `/mnt/revo` automatic, no
+kernel warning. **A kernel update with a DKMS rebuild is still pending.**
 
-Im Kernel-Log steht beim Laden „module verification failed“: DKMS signiert
-mit dem lokalen MOK, der auf dem Testsystem nicht im Firmware-Schlüsselbund
-eingetragen ist. Ohne Secure Boot ist das folgenlos; mit Secure Boot müsste
-der MOK erst eingetragen werden (`mokutil --import`).
+On loading, the kernel log shows "module verification failed": DKMS signs
+with the local MOK, which is not enrolled in the firmware keyring on the
+test system. Without Secure Boot this has no consequences; with Secure Boot
+the MOK would have to be enrolled first (`mokutil --import`).
 
-## Installieren
+## Installing
 
 ```bash
-sudo sh packaging/install.sh            # installieren oder aktualisieren
-sudo sh packaging/install.sh --udev     # zusätzlich die udev-Regeln
+sudo sh packaging/install.sh            # install or update
+sudo sh packaging/install.sh --udev     # additionally the udev rules
 sudo sh packaging/install.sh --uninstall
 ```
 
-Das Skript
+Equivalent from the top-level directory: `sudo make install`,
+`sudo make install-udev`, `sudo make uninstall`.
 
-- kopiert `driver/` nach `/usr/src/openrevo-<Version>` und registriert, baut
-  und installiert das Modul mit DKMS (wird bei Kernel-Updates neu gebaut),
-- legt `revoctl`, `revo-inventory` und `revo-verify-read` nach
+The script
+
+- copies `driver/` to `/usr/src/openrevo-<version>` and registers, builds
+  and installs the module with DKMS (it is rebuilt on kernel updates),
+- puts `revoctl`, `revo-inventory` and `revo-verify-read` into
   `/usr/local/sbin`,
-- installiert `openrevo.service` nach `/etc/systemd/system`,
-- installiert `60-openrevo-storage.rules` nach `/etc/udev/rules.d`. Diese
-  Regel ist nötig: systemd legt `/dev/disk/by-uuid`- und `by-label`-Links nur
-  für eine feste Liste von Gerätenamen an, `revo*` gehört nicht dazu. Ohne
-  die Regel wartet ein fstab-Eintrag mit `UUID=` beim Booten 90 s auf sein
-  Gerät und gibt dann auf (so beim ersten Neustart-Test geschehen). Die
-  Regel legt zusätzlich `/dev/disk/by-id/openrevo-<Array-UUID>` an.
+- installs `openrevo.service` into `/etc/systemd/system`,
+- installs `60-openrevo-storage.rules` into `/etc/udev/rules.d`. This
+  rule is required: systemd creates `/dev/disk/by-uuid` and `by-label` links
+  only for a fixed list of device names, and `revo*` is not among them.
+  Without the rule an fstab entry with `UUID=` waits 90 s for its device at
+  boot and then gives up (this happened in the first reboot test). The
+  rule additionally creates `/dev/disk/by-id/openrevo-<array UUID>`.
 
-Es lädt das Modul nicht, schaltet die Unit nicht ein und fasst keinen
-Datenträger an. Es gibt weiterhin keine `MODULE_DEVICE_TABLE`: Ohne die Unit
-lädt nichts von selbst.
+It does not load the module, does not enable the unit and does not touch any
+storage device. There is still no `MODULE_DEVICE_TABLE`: without the unit
+nothing loads by itself.
 
-Secure Boot: DKMS signiert mit dem eingetragenen MOK. Secure Boot nicht
-pauschal abschalten. (Auf dem Testsystem ist Secure Boot aus.)
+Secure Boot: DKMS signs with the enrolled MOK. Do not switch off Secure Boot
+wholesale. (On the test system Secure Boot is off.)
 
-## Start beim Booten (optional, ausdrücklich einzuschalten)
+## Start at boot (optional, must be enabled explicitly)
 
 ```bash
 sudo modprobe openrevo && sudo revoctl scan
-sudo revoctl autostart revo0 rw         # oder ro; off entfernt den Eintrag
+sudo revoctl autostart revo0 rw         # or ro; off removes the entry
 sudo systemctl enable openrevo.service
 ```
 
-`autostart` trägt die **Array-UUID** in `/etc/openrevo/arrays.conf` ein
-(nicht den Namen `revo0`, der sich ändern kann). `openrevo.service` ruft
-beim Start `revoctl up` auf:
+`autostart` enters the **array UUID** in `/etc/openrevo/arrays.conf`
+(not the name `revo0`, which can change). `openrevo.service` calls
+`revoctl up` on start:
 
-- Modul laden, scannen und bis zu 60 s warten, bis alle eingetragenen Arrays
-  vollständig da sind (die Mitglieder erscheinen erst einige Sekunden nach
+- load the module, scan and wait up to 60 s until all configured arrays
+  are completely present (the members only appear a few seconds after
   mvsas);
-- eingetragene Arrays mit `rw` auf Schreiben schalten, alles andere bleibt
-  schreibgeschützt;
-- **nie initialisieren oder reparieren:** fehlt ein Array oder ist es
-  gesperrt, schlägt die Unit fehl und nennt den Grund
+- switch configured arrays marked `rw` to writable, everything else stays
+  write-protected;
+- **never initialise or repair:** if an array is missing or locked, the
+  unit fails and states the reason
   (`systemctl status openrevo`, `revoctl status`).
 
-Ohne `/etc/openrevo/arrays.conf` tut die Unit nichts. Beim Stoppen ruft sie
-`revoctl down` auf (schreibgeschützt setzen, Mitglieder freigeben); das
-scheitert, solange ein Dateisystem eingehängt ist.
+Without `/etc/openrevo/arrays.conf` the unit does nothing. On stop it calls
+`revoctl down` (set write-protected, release the members); this
+fails as long as a file system is mounted.
 
-### Dateisystem einhängen
+### Mounting the file system
 
-Eine Zeile in `/etc/fstab`, mit der UUID des Dateisystems (`blkid /dev/revo0`):
+One line in `/etc/fstab`, with the UUID of the file system (`blkid /dev/revo0`):
 
 ```
 UUID=<fs-uuid>  /mnt/revo  ext4  nofail,x-systemd.requires=openrevo.service  0  2
 ```
 
-`x-systemd.requires` sorgt für die Reihenfolge (einhängen nach der Unit,
-aushängen vor ihrem Stopp). `nofail` verhindert, dass der Rechner beim
-Booten hängen bleibt, wenn die Karte fehlt oder das Array gesperrt ist.
+`x-systemd.requires` takes care of the ordering (mount after the unit,
+unmount before it stops). `nofail` prevents the machine from hanging at
+boot if the card is missing or the array is locked.
 
 ## udev (optional)
 
-`99-openrevo.rules` blendet die Mitglieder in UDisks aus und stößt einen
-erneuten Scan an, wenn ein Mitglied spät erscheint und das Modul bereits
-geladen ist. Reiner UI-Schutz; der Schutz gegen Mounten ist der Kernel-Claim.
+`99-openrevo.rules` hides the members in UDisks and triggers a
+rescan when a member appears late and the module is already
+loaded. Purely UI protection; the protection against mounting is the kernel
+claim.

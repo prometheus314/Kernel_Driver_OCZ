@@ -1,5 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 #
 # Build a User Mode Linux kernel from a kernel source tree, build OpenRevo
 # against it and run the virtual test suite inside it.

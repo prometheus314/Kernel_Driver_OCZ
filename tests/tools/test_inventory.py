@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 """
 Tests for tools/revo-inventory against synthetic sysfs trees: no hardware,
 no root. Run with: python3 -m unittest discover -s tests/tools

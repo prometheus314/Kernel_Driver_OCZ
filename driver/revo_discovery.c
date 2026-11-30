@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * OpenRevo - topology providers.
  *
  * A provider answers one question: which block devices belong to which card,

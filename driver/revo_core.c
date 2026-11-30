@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * OpenRevo - card object, state machine, module entry points.
  *
  * Loading the module changes nothing. Members are only claimed by an
@@ -742,6 +744,6 @@ module_init(revo_init);
 module_exit(revo_exit);
 
 MODULE_DESCRIPTION("OpenRevo: one striped disk per OCZ RevoDrive PCIe card");
-MODULE_AUTHOR("OpenRevo contributors");
+MODULE_AUTHOR("Melowsyne Unipessoal Lda");
 MODULE_LICENSE("GPL");
 MODULE_VERSION(REVO_VERSION);

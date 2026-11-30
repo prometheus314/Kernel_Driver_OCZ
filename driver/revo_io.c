@@ -1,11 +1,14 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * OpenRevo - I/O path.
  *
  * READ/WRITE: the block layer splits at chunk boundaries (chunk_sectors in
  * the queue limits), so every bio hits exactly one member. The bio is
  * remapped in place and passed down: no clone, no completion hook, no
- * allocation, no lock. Modelled after the remap path of drivers/md/raid0.c.
+ * allocation, no lock. The design follows the remap path of
+ * drivers/md/raid0.c; no code was copied from it (see docs/PROVENANCE.md).
  *
  * FLUSH is fanned out to all members; this is the only regular path that
  * allocates.

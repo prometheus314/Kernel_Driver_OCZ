@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 # Layout library tests as a normal program: no kernel, no root.
 DRIVER := ../../driver
 BUILD  ?= $(or $(TMPDIR),/tmp)/openrevo-unit

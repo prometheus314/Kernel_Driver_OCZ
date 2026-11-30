@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 # OpenRevo: bring up the arrays named in /etc/openrevo/arrays.conf.
 #
 # Does nothing unless that file exists ('revoctl autostart CARD rw|ro').

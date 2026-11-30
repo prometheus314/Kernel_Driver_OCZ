@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (C) 2026 Melowsyne Unipessoal Lda */
 /* REVO_HAVE_LIM_WZEROES_UNMAP: queue_limits.max_hw_wzeroes_unmap_sectors. */
 #include <linux/module.h>
 #include <linux/blkdev.h>

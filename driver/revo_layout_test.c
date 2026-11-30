@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * OpenRevo - tests for the layout library.
  *
  * Runs under KUnit as part of the module and, unchanged, in userspace

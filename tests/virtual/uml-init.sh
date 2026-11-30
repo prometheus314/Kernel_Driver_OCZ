@@ -1,5 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 #
 # PID 1 of the User Mode Linux test guest (see ci/uml.sh). The root file
 # system is the host's, mounted read-only through hostfs; everything written

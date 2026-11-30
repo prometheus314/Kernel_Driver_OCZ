@@ -1,5 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 #
 # revo-baseline - Phase 0 read-only throughput baseline (OCZ_PLAN.md, 13).
 #

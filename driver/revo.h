@@ -1,5 +1,7 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * OpenRevo - one logical disk per OCZ RevoDrive PCIe card.
  *
  * Stand-alone stacking driver on top of the sd block devices that the

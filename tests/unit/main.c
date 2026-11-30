@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-2.0
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (C) 2026 Melowsyne Unipessoal Lda */
 /* Userspace runner for driver/revo_layout_test.c (TAP output). */
 #include <kunit/test.h>
 

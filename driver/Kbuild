@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Melowsyne Unipessoal Lda
 ifeq ($(wildcard $(src)/compat/revo_compat_gen.h),)
 $(error compat/revo_compat_gen.h is missing: build with "make -C driver" (runs the compile probes), not with a bare kbuild call)
 endif

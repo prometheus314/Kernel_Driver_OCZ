@@ -1,118 +1,118 @@
 # OCZ_PLAN.md – OpenRevo
 
-**Status:** Entwicklungsplan, kein fertiger Treiber · **Stand:** 24.11.2026 · **Revision:** 2  
-**Entwicklungsbasis:** Linux 7.0, Kubuntu 26.04 / 7.0.0-44-generic  
-**Unterstützte Kernel:** ab 6.12 LTS; Pflichttests auf 6.12, 6.18, 7.0 und der nächsten LTS-Version (voraussichtlich 7.3)  
-**Sprache:** C (Kernel-C nach upstream-Konventionen) · **Lizenz:** GPL-2.0
+**Status:** development plan, not a finished driver · **As of:** 2026-11-24 · **Revision:** 2  
+**Development base:** Linux 7.0, Kubuntu 26.04 / 7.0.0-44-generic  
+**Supported kernels:** 6.12 LTS and later; mandatory tests on 6.12, 6.18, 7.0 and the next LTS version (presumably 7.3)  
+**Language:** C (kernel C following upstream conventions) · **License:** GPL-2.0
 
-### Änderungen gegenüber Revision 1
+### Changes from revision 1
 
-- Kein mvsas-Fork mehr. OpenRevo ist ein eigenständiges Modul auf der Block-Schicht; die Hardware bleibt beim unveränderten Stock-mvsas.
-- Frontend ist bio-basiert (`submit_bio`), nicht blk-mq.
-- Hot Path nach dem Vorbild von `raid0.c`: der Block-Layer splittet, das Modul schreibt nur Ziel und Sektor um.
-- 1.0-Ziel: Mitglieder exklusiv beansprucht, aber sichtbar. Vollständiges Verstecken ist eine optionale Erweiterung nach 1.0.
-- Kernel-Fenster konkret festgelegt, Compat-Strategie und CI-Matrix ergänzt.
-- Baseline-Messung als Phase 0 vor jeder Implementierung.
-- DISCARD/TRIM aus 1.0 herausgenommen.
-- Nicht-Ziele, blkid-Erkennbarkeit der Metadaten und Testtopologie mit `scsi_debug` ergänzt.
+- No mvsas fork any more. OpenRevo is a standalone module on the block layer; the hardware stays with the unmodified stock mvsas.
+- The frontend is bio-based (`submit_bio`), not blk-mq.
+- Hot path modelled on `raid0.c`: the block layer splits, the module only rewrites target and sector.
+- 1.0 goal: members exclusively claimed, but visible. Hiding them completely is an optional extension after 1.0.
+- Kernel window fixed concretely, compat strategy and CI matrix added.
+- Baseline measurement as phase 0 before any implementation.
+- DISCARD/TRIM removed from 1.0.
+- Non-goals, blkid detectability of the metadata and test topology with `scsi_debug` added.
 
-Alle Aussagen zu Kernel-APIs in diesem Plan sind Arbeitsannahmen und werden im API-Spike (Phase 1/2) gegen die Quellen der Pflicht-Kernel geprüft.
+All statements about kernel APIs in this plan are working assumptions and are checked against the sources of the mandatory kernels in the API spike (phase 1/2).
 
-## 1. Auftrag und Zielbild
+## 1. Mission and target picture
 
-Den ursprünglichen OCZ-RevoDrive-Treiber funktional nachbauen: pro unterstützter PCIe-Karte genau ein nutzbares logisches Laufwerk (`/dev/revo0`, `/dev/revo1`, …), das die Daten im Kernel über die SSD-Mitglieder verteilt. Kein permanenter Userspace-I/O-Dienst, kein VFIO, keine proprietären Binärmodule.
+Functionally rebuild the original OCZ RevoDrive driver: exactly one usable logical drive per supported PCIe card (`/dev/revo0`, `/dev/revo1`, …), which distributes the data across the SSD members in the kernel. No permanent userspace I/O service, no VFIO, no proprietary binary modules.
 
-Die Hardwareansteuerung wird nicht neu erfunden und nicht geforkt. Der Stock-Treiber `mvsas` bedient die Karte unverändert; OpenRevo setzt als eigenständiges Modul auf den von ihm bereitgestellten Blockgeräten auf.
+The hardware access is neither reinvented nor forked. The stock driver `mvsas` operates the card unmodified; OpenRevo sits as a standalone module on top of the block devices it provides.
 
-**Mehrwert gegenüber md-raid0 plus udev-Regel:** automatische Zuordnung der Mitglieder über die PCI-Topologie, fester Gerätename pro Karte, race-freier exklusiver Claim der Mitglieder und ein gesperrtes Aggregat bei unvollständiger oder mehrdeutiger Topologie. Ein Geschwindigkeitsvorteil gegenüber md-raid0 ist nicht das Ziel und nicht zu erwarten; Ziel ist Gleichstand.
+**Added value over md-raid0 plus a udev rule:** automatic assignment of the members via the PCI topology, a fixed device name per card, a race-free exclusive claim of the members and a locked aggregate when the topology is incomplete or ambiguous. A speed advantage over md-raid0 is not the goal and not to be expected; the goal is parity.
 
-**Qualitätsziele:** maximale Durchsatzrate heißt, dem Pfad unterhalb des Moduls nichts hinzuzufügen (keine Allokation, kein Lock, kein eigener Thread im Normalfall). Stabilität heißt, Fehlerbehandlung und Reset in SCSI-EH und libata zu belassen und möglichst wenig eigenen Zustand zu führen.
+**Quality goals:** maximum throughput means adding nothing to the path below the module (no allocation, no lock, no thread of its own in the normal case). Stability means leaving error handling and reset in SCSI EH and libata and keeping as little state of its own as possible.
 
-**Sichtbarkeit der Mitglieder:** In Version 1.0 bleiben die Mitglieder als `sd`-Geräte sichtbar, sind aber durch den Kernel-Claim gegen Mounten und fremde exklusive Öffnung gesperrt. Vollständiges Verstecken ist optional (Abschnitt 3, Variante B).
+**Visibility of the members:** In version 1.0 the members remain visible as `sd` devices, but are locked against mounting and foreign exclusive opens by the kernel claim. Hiding them completely is optional (section 3, variant B).
 
-**Nicht-Ziele für 1.0:**
+**Non-goals for 1.0:**
 
-- Booten von `/dev/revoN` und initramfs-Integration.
+- Booting from `/dev/revoN` and initramfs integration.
 - DISCARD/TRIM, WRITE ZEROES.
-- Redundanz, degradierter Betrieb, Rebuild.
-- Binärkompatibilität mit dem originalen OCZ-VCA-Layout.
+- Redundancy, degraded operation, rebuild.
+- Binary compatibility with the original OCZ VCA layout.
 
-**Abgrenzung:** Funktionale Nachbildung ist nicht gleich binärkompatible VCA-2.0-Nachbildung. Das originale OCZ-Datenlayout und proprietäre Kommandos sind unbekannt. Ohne belastbare Dokumentation oder Referenzmessungen keine Behauptung originaler VCA-Kompatibilität. Alte Daten dürfen niemals automatisch als neues Layout interpretiert werden.
+**Scope:** A functional rebuild is not the same as a binary-compatible VCA 2.0 rebuild. The original OCZ data layout and proprietary commands are unknown. Without reliable documentation or reference measurements, no claim of original VCA compatibility. Old data must never be interpreted automatically as the new layout.
 
-## 2. Referenzhardware und gesicherte Befunde
+## 2. Reference hardware and established findings
 
-| Eigenschaft | Befund |
+| Property | Finding |
 |---|---|
-| PCI-ID / Subsystem | 1b85:1041 / 1b85:1041 |
+| PCI ID / subsystem | 1b85:1041 / 1b85:1041 |
 | Revision | 02 |
-| Controllerfamilie | `chip_9485` laut mvsas-PCI-Tabelle |
-| PCI-Adresse (nur Testsystem) | 0000:06:00.0 |
-| PCIe-Link | 5 GT/s, x4 aktuell; x8 laut Controllerfähigkeit |
+| Controller family | `chip_9485` according to the mvsas PCI table |
+| PCI address (test system only) | 0000:06:00.0 |
+| PCIe link | 5 GT/s, x4 currently; x8 according to the controller capability |
 | BAR0 / BAR2 | 128 KiB / 256 KiB |
-| Reset | FLR nicht unterstützt; alternative Methoden noch offen |
-| IOMMU-Gruppe | 13; Isolation nicht geprüft |
-| Treiber | mvsas 0.8.16 |
-| Erkannte Mitglieder | vier ATA-Geräte, SCSI 6:0:0:0 bis 6:0:3:0 |
-| Modell / Firmware | OCZ-REVODRIVE3 X2 / 2.25 |
-| Gemeldete Kapazität | je 111,8 GiB; Summe ca. 447,2 GiB |
-| Systemlaufwerk | Samsung 970 EVO Plus 1 TB (`nvme0n1`); strikt unberührt lassen |
+| Reset | FLR not supported; alternative methods still open |
+| IOMMU group | 13; isolation not checked |
+| Driver | mvsas 0.8.16 |
+| Detected members | four ATA devices, SCSI 6:0:0:0 to 6:0:3:0 |
+| Model / firmware | OCZ-REVODRIVE3 X2 / 2.25 |
+| Reported capacity | 111.8 GiB each; total approx. 447.2 GiB |
+| System drive | Samsung 970 EVO Plus 1 TB (`nvme0n1`); leave strictly untouched |
 
-**Kapazitätswiderspruch:** Die PCI-Namensdatenbank nennt 240 GB, die vier gemeldeten Kapazitäten ergeben ungefähr 480 GB. Wahrscheinliche Erklärung: Die PCI-ID wird über mehrere Kapazitätsvarianten geteilt und der Datenbankname stammt von einem 240-GB-Modell. Das ist eine Vermutung. Die echte Kapazität, eindeutige Identität und Unabhängigkeit der Mitglieder müssen vor Schreibfreigabe verifiziert werden. Keine Kapazität aus PCI-ID oder Modellname ableiten.
+**Capacity contradiction:** The PCI name database says 240 GB, the four reported capacities add up to roughly 480 GB. Probable explanation: the PCI ID is shared across several capacity variants and the database name comes from a 240 GB model. This is a conjecture. The real capacity, unique identity and independence of the members must be verified before writing is enabled. Do not derive any capacity from the PCI ID or the model name.
 
-**Leistungsgrenze:** PCIe 2.0 x4 liefert maximal 2 GB/s je Richtung vor Protokolloverhead. Weitere Engpässe unterhalb des Moduls: mvsas (Interrupt- und Queue-Modell), NCQ-Tiefe pro Mitglied, SandForce-Controller. Wo der tatsächliche Engpass liegt, klärt Phase 0.
+**Performance limit:** PCIe 2.0 x4 delivers at most 2 GB/s per direction before protocol overhead. Further bottlenecks below the module: mvsas (interrupt and queue model), NCQ depth per member, SandForce controller. Where the actual bottleneck lies is clarified by phase 0.
 
-## 3. Architekturentscheidung
+## 3. Architecture decision
 
 ```mermaid
 flowchart TD
-    A[Dateisystem / Anwendungen] --> B[revo gendisk, bio-basiert]
-    B --> C[Remap: Mitglied und Sektor umschreiben]
-    C --> D[sd-Blockgeräte der Mitglieder, exklusiv beansprucht]
-    D --> E[SCSI / libsas / libata / Stock-mvsas]
-    E --> F[Marvell 9485 / OCZ PCIe-Karte]
-    F --> G[SSD-Mitglieder]
+    A[File system / applications] --> B[revo gendisk, bio-based]
+    B --> C[Remap: rewrite member and sector]
+    C --> D[sd block devices of the members, exclusively claimed]
+    D --> E[SCSI / libsas / libata / stock mvsas]
+    E --> F[Marvell 9485 / OCZ PCIe card]
+    F --> G[SSD members]
 ```
 
-**Grundsatzentscheidungen:**
+**Fundamental decisions:**
 
-- **Kein mvsas-Fork.** Ein Fork hinge an libsas-Interna, die sich zwischen Kernel-Versionen häufig ändern, und widerspräche dem Ziel der Versionsportabilität. OpenRevo nutzt ausschließlich exportierte Block-Layer-Schnittstellen.
-- **Bio-basiertes Frontend.** Ein Stacking-Treiber implementiert `submit_bio` in den `block_device_operations`, wie md und dm. Ein blk-mq-Frontend würde Request-Klone erfordern und bringt hier keinen Gewinn.
-- **Fehlerbehandlung bleibt unten.** Timeouts, Resets und Retries erledigen SCSI-EH und libata. OpenRevo reicht Fehler nach oben durch und stoppt das Array.
+- **No mvsas fork.** A fork would depend on libsas internals, which change frequently between kernel versions, and would contradict the goal of version portability. OpenRevo uses exported block layer interfaces only.
+- **Bio-based frontend.** A stacking driver implements `submit_bio` in the `block_device_operations`, like md and dm. A blk-mq frontend would require request clones and brings no gain here.
+- **Error handling stays below.** Timeouts, resets and retries are handled by SCSI EH and libata. OpenRevo passes errors upwards and stops the array.
 
-**Variante A – Ziel für 1.0:** Eigenständiges Modul auf den vorhandenen `sd`-Blockgeräten. Mitglieder werden mit Holder exklusiv geöffnet. Sie bleiben sichtbar; root kann sie über nicht-exklusive Öffnung weiterhin lesen und schreiben. UDisks-/udev-Regeln sind nur UI-Schutz.
+**Variant A – goal for 1.0:** Standalone module on the existing `sd` block devices. Members are opened exclusively with a holder. They remain visible; root can still read and write them through a non-exclusive open. UDisks/udev rules are UI protection only.
 
-**Variante B – optionale Erweiterung nach 1.0:** Mitglieder ohne öffentliche `sd`-Geräte. Kandidat ist der Mechanismus `no_uld_attach` am SCSI-Gerät, mit dem RAID-HBAs ihre Mitgliedsplatten vor `sd` verbergen. Kosten:
+**Variant B – optional extension after 1.0:** Members without public `sd` devices. The candidate is the `no_uld_attach` mechanism on the SCSI device, with which RAID HBAs hide their member disks from `sd`. Costs:
 
-- Der Hook sitzt im Host-Template von mvsas, also ist ein kleiner mvsas-Patch nötig. Das führt den Wartungsaufwand eines Forks in kleinem Umfang wieder ein.
-- Ohne `sd` müssen READ/WRITE, SYNCHRONIZE CACHE und weitere Kommandos als Passthrough-Requests selbst gebaut werden.
-- Stock-mvsas und die gepatchte Fassung dürfen nicht gleichzeitig dieselbe PCI-Funktion kontrollieren.
+- The hook sits in the host template of mvsas, so a small mvsas patch is needed. This reintroduces the maintenance effort of a fork on a small scale.
+- Without `sd`, READ/WRITE, SYNCHRONIZE CACHE and further commands have to be built by the module itself as passthrough requests.
+- Stock mvsas and the patched version must not control the same PCI function at the same time.
 
-**Entscheidungstor (früh, in Phase 1):** Ein kurzer Spike prüft, ob Variante B mit einem kleinen, isolierten Patch machbar ist. Das Ergebnis wird dokumentiert; es ändert das 1.0-Ziel nicht. Keine direkte Einspeisung privater SAS-Tasks unter Umgehung von libsas/libata, keine Hacks an `sd`, keine gefälschten SCSI-Antworten.
+**Decision gate (early, in phase 1):** A short spike checks whether variant B is feasible with a small, isolated patch. The result is documented; it does not change the 1.0 goal. No direct injection of private SAS tasks bypassing libsas/libata, no hacks on `sd`, no faked SCSI responses.
 
-## 4. Quellcodebasis und Referenzen
+## 4. Source code base and references
 
-| Quelle | Verwendung |
+| Source | Use |
 |---|---|
-| `drivers/md/raid0.c` | Vorbild für Remap-Pfad, Limits, Flush-Behandlung |
-| `drivers/md/dm-stripe.c` | Referenz für Mapping; Vergleichsimplementierung in Tests |
-| `block/`, `include/linux/blkdev.h`, `include/linux/bio.h` | gendisk, Queue-Limits, BIO-Lebenszyklus |
-| `drivers/scsi/mvsas/` | nur Lesereferenz: PCI-ID-Tabelle, Host-Template, Topologie |
-| `drivers/scsi/libsas/`, `drivers/ata/` | nur Lesereferenz: Transport, Discovery, Fehlerbehandlung |
+| `drivers/md/raid0.c` | Model for remap path, limits, flush handling |
+| `drivers/md/dm-stripe.c` | Reference for mapping; comparison implementation in tests |
+| `block/`, `include/linux/blkdev.h`, `include/linux/bio.h` | gendisk, queue limits, BIO life cycle |
+| `drivers/scsi/mvsas/` | read reference only: PCI ID table, host template, topology |
+| `drivers/scsi/libsas/`, `drivers/ata/` | read reference only: transport, discovery, error handling |
 
-Primärquellen:
+Primary sources:
 - [RAID0](https://github.com/torvalds/linux/blob/v7.0/drivers/md/raid0.c)
 - [Device Mapper Striping](https://github.com/torvalds/linux/blob/v7.0/drivers/md/dm-stripe.c)
-- [Striped-Target-Dokumentation](https://docs.kernel.org/admin-guide/device-mapper/striped.html)
+- [Striped target documentation](https://docs.kernel.org/admin-guide/device-mapper/striped.html)
 - [mvsas (Linux v7.0)](https://github.com/torvalds/linux/tree/v7.0/drivers/scsi/mvsas)
-- [Historischer OCZ-Support-Patch](https://lkml.rescloud.iu.edu/hypermail/linux/kernel/1110.1/00166.html)
-- [Commit zur PCI-ID-Unterstützung](https://git.zx2c4.com/linux-dev/commit/?id=99a700bcc75429ba84a672d04f0b650dcc5b3042)
-- [Externe Kernelmodule](https://docs.kernel.org/kbuild/modules.html)
-- [Kernel-Lizenzregeln](https://docs.kernel.org/process/license-rules.html)
-- [Kernel-Releases und LTS-Laufzeiten](https://www.kernel.org/category/releases.html)
+- [Historical OCZ support patch](https://lkml.rescloud.iu.edu/hypermail/linux/kernel/1110.1/00166.html)
+- [Commit for PCI ID support](https://git.zx2c4.com/linux-dev/commit/?id=99a700bcc75429ba84a672d04f0b650dcc5b3042)
+- [External kernel modules](https://docs.kernel.org/kbuild/modules.html)
+- [Kernel licensing rules](https://docs.kernel.org/process/license-rules.html)
+- [Kernel releases and LTS lifetimes](https://www.kernel.org/category/releases.html)
 
-Den exakten Ubuntu-Quellstand zur installierten ABI zusätzlich beschaffen und Commit/Tag, Konfiguration und Paketversion im Repository fixieren. `v7.0` ist eine Referenz, nicht automatisch identisch mit Ubuntu 7.0.0-44. Wird Code aus `raid0.c` oder `dm-stripe.c` übernommen, Copyright- und SPDX-Hinweise erhalten und Änderungen nachvollziehbar dokumentieren.
+Additionally obtain the exact Ubuntu source state for the installed ABI and pin commit/tag, configuration and package version in the repository. `v7.0` is a reference, not automatically identical to Ubuntu 7.0.0-44. If code is taken over from `raid0.c` or `dm-stripe.c`, preserve the copyright and SPDX notices and document changes traceably.
 
-## 5. Repository-Struktur (Entwurf)
+## 5. Repository structure (draft)
 
 ```text
 openrevo/
@@ -122,144 +122,144 @@ openrevo/
   driver/
     Kbuild
     Makefile
-    revo_core.c             # Kartenobjekt, Zustandsmaschine, percpu_ref
-    revo_discovery.c        # Topologie-Schnittstelle, PCI-/Mitgliedserkennung
-    revo_layout.c           # Mapping und Metadatenvalidierung (KUnit-testbar)
-    revo_io.c               # submit_bio, Remap, Flush-Fan-out
-    revo_block.c            # gendisk, Queue-Limits
-    revo_recovery.c         # Mitgliedsausfall, Quiesce, Remove
-    revo_sysfs.c            # Status und Diagnose
+    revo_core.c             # card object, state machine, percpu_ref
+    revo_discovery.c        # topology interface, PCI/member detection
+    revo_layout.c           # mapping and metadata validation (KUnit-testable)
+    revo_io.c               # submit_bio, remap, flush fan-out
+    revo_block.c            # gendisk, queue limits
+    revo_recovery.c         # member failure, quiesce, remove
+    revo_sysfs.c            # status and diagnostics
     revo.h
-    compat/                 # Compile-Probes und Wrapper pro API-Bruch
-  tools/                    # Inventar, explizite Initialisierung
-  tests/                    # KUnit, null_blk/Loop, scsi_debug-Topologie, fio
-  ci/                       # Kernel-Matrix, Sanitizer-Konfigurationen
-  docs/                     # Layout, Symbol-Liste, Wiederherstellung, Messprotokolle
-  packaging/                # DKMS, Modulsignierung, udev optional
-  patches/                  # nur für Variante B: mvsas-Patch, optional
+    compat/                 # compile probes and wrappers per API break
+  tools/                    # inventory, explicit initialisation
+  tests/                    # KUnit, null_blk/loop, scsi_debug topology, fio
+  ci/                       # kernel matrix, sanitizer configurations
+  docs/                     # layout, symbol list, recovery, measurement logs
+  packaging/                # DKMS, module signing, udev optional
+  patches/                  # only for variant B: mvsas patch, optional
 ```
 
-Dateinamen sind Entwurf, keine Aussage über bereits implementierte Funktionen.
+File names are a draft, not a statement about functions already implemented.
 
-## 6. Generische Erkennung und Lebenszyklus
+## 6. Generic detection and life cycle
 
-- Whitelist aus bestätigten OCZ-PCI-IDs; initial ausschließlich `1b85:1041`. Weitere IDs aus mvsas sind Kandidaten, keine automatisch freigegebenen Modelle.
-- Mitglieder ausschließlich über PCI-Elternschaft und stabile Transporttopologie zuordnen; keine `/dev/sdX`-, Hostnummer-, BAR- oder Kapazitätskonstanten.
-- **Discovery hinter einer Schnittstelle kapseln.** Die Topologieabfrage (welches Blockgerät gehört zu welcher Karte, an welchem Port) ist eine austauschbare Schicht, damit Tests sie mit `scsi_debug`-Hosts oder einer Testimplementierung ersetzen können.
-- Seriennummer/WWN (falls vorhanden), Port/PHY, Sektorgrößen, Kapazität und Firmware erfassen; fehlende oder doppelte Identitäten erkennen.
-- **Mitgliedsreihenfolge:** bei der Erstinitialisierung deterministisch aus der PHY-/Port-Nummer, danach ausschließlich aus validierten Metadaten.
-- Mehrere Karten getrennt verwalten. Keine Vermischung von Mitgliedern. Unvollständige oder mehrdeutige Topologie führt zu gesperrtem Aggregat.
-- Asynchrone Discovery abwarten; kein fester Sleep als Abschlusskriterium. Scan-, Hotplug- und Remove-Races testen.
-- Zustände: DISCOVERING → VALIDATED → READ_ONLY → ACTIVE; Fehler führen zu FAILED/QUIESCING → REMOVED. Schreibmodus nur nach expliziter Initialisierung oder validiertem eigenem Layout.
-- **Lebenszyklus über `percpu_ref`:** Jeder I/O hält eine Referenz; Quiesce und Remove sperren neue I/Os, warten auf die letzte Completion und geben erst dann Ressourcen frei. Kein Lock und kein gemeinsamer atomarer Zähler im I/O-Pfad.
-- Gerätename `revoN`, Partitionen `revoNpM`, dynamisch zugewiesene Major-Nummer.
+- Whitelist of confirmed OCZ PCI IDs; initially `1b85:1041` only. Further IDs from mvsas are candidates, not automatically approved models.
+- Assign members exclusively via PCI parentage and stable transport topology; no `/dev/sdX`, host number, BAR or capacity constants.
+- **Encapsulate discovery behind an interface.** The topology query (which block device belongs to which card, on which port) is a replaceable layer, so that tests can substitute `scsi_debug` hosts or a test implementation for it.
+- Record serial number/WWN (if present), port/PHY, sector sizes, capacity and firmware; detect missing or duplicate identities.
+- **Member order:** deterministically from the PHY/port number at first initialisation, afterwards exclusively from validated metadata.
+- Manage several cards separately. No mixing of members. An incomplete or ambiguous topology leads to a locked aggregate.
+- Wait for asynchronous discovery; no fixed sleep as the completion criterion. Test scan, hotplug and remove races.
+- States: DISCOVERING → VALIDATED → READ_ONLY → ACTIVE; errors lead to FAILED/QUIESCING → REMOVED. Write mode only after explicit initialisation or a validated layout of its own.
+- **Life cycle via `percpu_ref`:** Every I/O holds a reference; quiesce and remove block new I/Os, wait for the last completion and only then release resources. No lock and no shared atomic counter in the I/O path.
+- Device name `revoN`, partitions `revoNpM`, dynamically assigned major number.
 
-## 7. Datenlayout und RAID-0-Algorithmus
+## 7. Data layout and RAID 0 algorithm
 
-Initial gleich große nutzbare Mitgliedsbereiche; ungleiche Kapazitäten auf das kleinste Mitglied begrenzen, keine RAID-Zonen in Version 1. Alle Berechnungen in 64 Bit mit Overflow- und Alignment-Prüfung. Einheit in der Mapping-Funktion: Linux-Sektoren à 512 Byte; physische/logische Blockgröße zusätzlich beachten.
+Initially equally sized usable member areas; limit unequal capacities to the smallest member, no RAID zones in version 1. All calculations in 64 bits with overflow and alignment checks. Unit in the mapping function: Linux sectors of 512 bytes; additionally take the physical/logical block size into account.
 
-**Chunk-Größe nur als Zweierpotenz**, damit der Hot Path ohne Division auskommt. Für N Mitglieder, Chunk-Größe C = 2^s Sektoren, logischen Sektor L:
+**Chunk size only as a power of two**, so that the hot path gets by without division. For N members, chunk size C = 2^s sectors, logical sector L:
 
 ```text
 chunk_index = L >> s
-member      = chunk_index % N            # bei N = 4: chunk_index & 3
+member      = chunk_index % N            # for N = 4: chunk_index & 3
 member_lba  = data_offset[member] + ((chunk_index / N) << s) + (L & (C - 1))
 usable      = N * round_down(min(member_usable_sectors), C)
 ```
 
-Für N als Zweierpotenz werden Modulo und Division ebenfalls durch Maske und Shift ersetzt; für andere N bleibt eine 64-Bit-Division pro BIO. Startwert 128 KiB pro Mitglied (256 Sektoren); bei vier Mitgliedern 512 KiB vollständiger Stripe. 64/128/256/512 KiB gegeneinander messen. Tests für erste/letzte Sektoren, Übergänge, große Werte, ungleiche Kapazitäten und Offsets.
+For N as a power of two, modulo and division are likewise replaced by mask and shift; for other N one 64-bit division per BIO remains. Starting value 128 KiB per member (256 sectors); with four members 512 KiB full stripe. Measure 64/128/256/512 KiB against each other. Tests for first/last sectors, transitions, large values, unequal capacities and offsets.
 
-**Eigenes Layout `OpenRevo v1`:** versionierte Metadaten mit Magic, Karten-/Array-UUID, Mitglieds-ID und Index, Anzahl, Chunk-Größe, Datenoffset, nutzbare Größe, Generation und Prüfsumme. Reservierte ausgerichtete Bereiche und redundante Kopien vor Festlegung des Formats spezifizieren. Datenoffset auf 1 MiB ausrichten.
+**Own layout `OpenRevo v1`:** versioned metadata with magic, card/array UUID, member ID and index, count, chunk size, data offset, usable size, generation and checksum. Specify reserved aligned areas and redundant copies before the format is fixed. Align the data offset to 1 MiB.
 
-**Erkennbarkeit für andere Werkzeuge:** Magic an einem festen, dokumentierten Offset, sodass `blkid`/`wipefs` die Mitglieder als belegt erkennen können. Ohne das bieten Installer und Partitionierer die Mitglieder als leere Platten an. Ein libblkid-Patch ist für die Zeit nach der Formatfestlegung eingeplant; bis dahin als bekannte Einschränkung dokumentieren.
+**Detectability for other tools:** Magic at a fixed, documented offset, so that `blkid`/`wipefs` can recognise the members as in use. Without that, installers and partitioners offer the members as empty disks. A libblkid patch is planned for the time after the format has been fixed; until then document it as a known limitation.
 
-Kein Überschreiben historischer Metadaten. Aktivierung nur bei vollständigem, konsistentem Satz. Layoutänderungen nicht implizit durchführen. Keine Redundanz: Ausfall eines Mitglieds gefährdet das gesamte Array.
+No overwriting of historical metadata. Activation only with a complete, consistent set. Do not perform layout changes implicitly. No redundancy: failure of one member endangers the entire array.
 
-## 8. I/O, Konsistenz und Fehlerbehandlung
+## 8. I/O, consistency and error handling
 
-**Hot Path (READ/WRITE):**
+**Hot path (READ/WRITE):**
 
-- `chunk_sectors` in den Queue-Limits auf die Chunk-Größe setzen. Der Block-Layer splittet dann an Chunk-Grenzen; jedes ankommende BIO trifft genau ein Mitglied.
-- Remap in place: Zielgerät und Sektor im BIO umschreiben und weiterreichen. Kein Klon, kein Eltern-Tracking, keine eigene Completion, keine Allokation.
-- Kein Workqueue, kein eigener Thread; die Completion läuft im Kontext des unteren Geräts.
-- `REQ_NOWAIT` durchreichen, sofern alle Mitglieder es unterstützen.
-- Ein defensiver Split-Pfad für BIOs, die trotz Limits eine Chunk-Grenze überschreiten, bleibt als Rückfall mit eigenem `bio_set` erhalten und wird getestet.
+- Set `chunk_sectors` in the queue limits to the chunk size. The block layer then splits at chunk boundaries; every incoming BIO hits exactly one member.
+- Remap in place: rewrite target device and sector in the BIO and pass it on. No clone, no parent tracking, no completion of its own, no allocation.
+- No workqueue, no thread of its own; the completion runs in the context of the lower device.
+- Pass `REQ_NOWAIT` through, provided all members support it.
+- A defensive split path for BIOs that cross a chunk boundary despite the limits is kept as a fallback with its own `bio_set` and is tested.
 
-**Queue-Limits:** über die Stacking-Helfer des Kernels aus den Mitgliedern ableiten, nicht von Hand. `io_min` = Chunk-Größe, `io_opt` = Stripe-Breite. Read-ahead nur auf dem Aggregat einstellen.
+**Queue limits:** derive them from the members via the kernel's stacking helpers, not by hand. `io_min` = chunk size, `io_opt` = stripe width. Set read-ahead on the aggregate only.
 
 **FLUSH/PREFLUSH/FUA:**
 
-- Leeres Flush-BIO: an alle Mitglieder verteilen (ein Klon pro Mitglied aus einem `bio_set`, verkettet), Abschluss erst nach allen Antworten. Dies ist der einzige reguläre Pfad mit Allokation.
-- Schreib-BIO mit PREFLUSH: zuerst alle Mitglieder flushen, dann die Daten ohne PREFLUSH an das Zielmitglied.
-- FUA: mit dem Daten-BIO an das Zielmitglied durchreichen; FUA auf dem Aggregat nur anbieten, wenn das untere Gerät es real oder per korrekter Emulation leistet.
-- Keine erfolgreiche Completion vor erforderlicher Persistenz.
+- Empty flush BIO: distribute to all members (one clone per member from a `bio_set`, chained), completion only after all responses. This is the only regular path with allocation.
+- Write BIO with PREFLUSH: first flush all members, then the data without PREFLUSH to the target member.
+- FUA: pass through with the data BIO to the target member; offer FUA on the aggregate only if the lower device provides it for real or through correct emulation.
+- No successful completion before the required persistence.
 
-**DISCARD/TRIM und WRITE ZEROES:** nicht in 1.0. Das Aggregat meldet keine Discard-Unterstützung. Begründung: Discard über Stripe-Grenzen erfordert eine eigene Bereichsberechnung pro Mitglied, und TRIM auf SandForce hinter libsas/SAT ist ungeprüft. Spätere Aufnahme nur bei nachgewiesener Unterstützung aller Mitglieder.
+**DISCARD/TRIM and WRITE ZEROES:** not in 1.0. The aggregate reports no discard support. Rationale: discard across stripe boundaries requires a separate range calculation per member, and TRIM on SandForce behind libsas/SAT is unverified. Later inclusion only with proven support by all members.
 
-**Fehler:**
+**Errors:**
 
-- Keine eigenen Retries. Fehler eines Mitglieds an die Blockschicht melden.
-- Bei Mitgliedsausfall oder -entfernung das Aggregat als tot markieren (`blk_mark_disk_dead()` oder Äquivalent der jeweiligen Kernel-Version), neue I/Os ablehnen, Zustand FAILED. Kein degradiertes RAID0, kein automatischer Rebuild.
-- Suspend/Resume, Shutdown, Modul-Remove und Controllerreset erst nach bestandenen Tests freigeben. Kein blindes Bus-Reset.
+- No retries of its own. Report errors of a member to the block layer.
+- On member failure or removal, mark the aggregate as dead (`blk_mark_disk_dead()` or the equivalent of the respective kernel version), reject new I/Os, state FAILED. No degraded RAID0, no automatic rebuild.
+- Enable suspend/resume, shutdown, module remove and controller reset only after passed tests. No blind bus reset.
 
-**Tuning der Mitglieder (Userspace, dokumentiert, nicht im Modul erzwungen):** I/O-Scheduler `none`, `nr_requests`, IRQ-Affinität von mvsas. Jede Einstellung nur mit Messung aus Phase 0/5 übernehmen.
+**Tuning of the members (userspace, documented, not enforced in the module):** I/O scheduler `none`, `nr_requests`, IRQ affinity of mvsas. Adopt each setting only with a measurement from phase 0/5.
 
-**SMART/Health:** pro Mitglied über die vorhandenen Geräte; Arraystatus darf Mitgliedsfehler nicht verschleiern. Keine erfundenen aggregierten SMART-Werte.
+**SMART/health:** per member via the existing devices; the array status must not mask member errors. No invented aggregated SMART values.
 
-## 9. Sicherheitsregeln für alle Implementierungsschritte
+## 9. Safety rules for all implementation steps
 
-- Standardmodus: nur Diagnose, keine Änderungen an Datenträgern. Read-only-Prototyp muss Schreib- und andere mutierende Requests ablehnen.
-- Kein automatisches `wipefs`, `mkfs`, RAID-Create, Firmware-Update, Secure Erase oder PCI-Unbind.
-- Vor Hardwaretests Backup/Images aller Mitglieder auf separatem Medium erstellen; vorhandene Signaturen protokollieren. Images erst bei verifizierter Zuordnung lesen. Alte VCA-Daten nicht ohne bestätigtes Layout importieren.
-- Schreibtests zunächst ausschließlich auf virtuellen Testdisks. Auf echter Karte nur nach ausdrücklicher Freigabe und bestätigter Geräteidentität; keine Tests auf dem NVMe-Systemlaufwerk.
-- Exklusivität der unteren Geräte und fehlende Mounts, Swap, Holder und bestehende RAID-/LVM-Nutzung vor Aktivierung prüfen. Race-freie Claims im Kernel statt bloßer Vorabprüfung.
-- Baseline-Messungen auf der Karte nur über read-only angelegte Mappings (Abschnitt 13); kein `mdadm --create` auf den echten Mitgliedern.
-- mvsas niemals global blacklisten. Nur für Variante B gilt zusätzlich: Stock-mvsas und die gepatchte Fassung nicht gleichzeitig an derselben PCI-Funktion.
+- Default mode: diagnostics only, no changes to storage media. The read-only prototype must reject write and other mutating requests.
+- No automatic `wipefs`, `mkfs`, RAID create, firmware update, secure erase or PCI unbind.
+- Before hardware tests, create backups/images of all members on a separate medium; log existing signatures. Read images only once the assignment has been verified. Do not import old VCA data without a confirmed layout.
+- Write tests initially on virtual test disks only. On the real card only after explicit approval and confirmed device identity; no tests on the NVMe system drive.
+- Check exclusivity of the lower devices and the absence of mounts, swap, holders and existing RAID/LVM use before activation. Race-free claims in the kernel instead of a mere preliminary check.
+- Baseline measurements on the card only via mappings created read-only (section 13); no `mdadm --create` on the real members.
+- Never blacklist mvsas globally. For variant B only, the following applies in addition: stock mvsas and the patched version not on the same PCI function at the same time.
 
-## 10. Phasen und Abnahmekriterien
+## 10. Phases and acceptance criteria
 
-| Phase | Version | Arbeitspaket | Abnahme |
+| Phase | Version | Work package | Acceptance |
 |---|---|---|---|
-| 0 | – | Inventar; Baseline lesend auf der Karte (Einzelmitglieder parallel, dm-striped read-only); `perf`, `blktrace` | Mitglieder eindeutig erkannt; Zahlen und Engpass dokumentiert; keine Schreibzugriffe |
-| 1 | 0.1 | Skelett auf `null_blk`/Loop: bio-basiertes gendisk, Remap-Pfad, read-only; Layout-Bibliothek mit KUnit; Spike zu Variante B | bytegenau gegen dm-striped; Writes abgelehnt; Spike-Ergebnis dokumentiert |
-| 2 | 0.2 | Compat-Schicht, Symbol-Liste, CI-Matrix (6.12, 6.18, 7.0, Mainline-rc) mit Sanitizern | baut und besteht Tests auf allen Pflicht-Kerneln |
-| 3 | 0.3 | Discovery über PCI-Topologie, exklusiver Claim, Metadaten v1, Zustandsmaschine | zwei simulierte Karten getrennt; fehlende/doppelte Mitglieder erkannt; gesperrtes Aggregat bei Mehrdeutigkeit |
-| 4 | 0.5 | Explizite Initialisierung, Schreibpfad, Flush/FUA, Remove- und Fehlerpfade | fio-Verify und Persistenztests virtuell bestanden; Fault-Injection ohne UAF/Hänger; keine stillen Fehler |
-| 5 | 0.7 | Hardware: erst lesend, dann freigegebene Schreibtests; Chunk-Größen und Tuning messen | verifizierte Kapazität; fio-Verify fehlerfrei; Durchsatz innerhalb weniger Prozent von md-raid0 |
-| 6 | 0.9 | DKMS, Signierung, Dokumentation; nächste LTS-Version in die Pflichtmatrix | Install/Upgrade/Uninstall und Recovery reproduzierbar |
-| 7 | 1.0 | Freigabe für bestätigte Modelle | alle Pflichtprüfungen bestanden; bekannte Einschränkungen dokumentiert |
+| 0 | – | Inventory; read-only baseline on the card (individual members in parallel, dm-striped read-only); `perf`, `blktrace` | Members uniquely identified; numbers and bottleneck documented; no write accesses |
+| 1 | 0.1 | Skeleton on `null_blk`/loop: bio-based gendisk, remap path, read-only; layout library with KUnit; spike on variant B | byte-exact against dm-striped; writes rejected; spike result documented |
+| 2 | 0.2 | Compat layer, symbol list, CI matrix (6.12, 6.18, 7.0, mainline rc) with sanitizers | builds and passes tests on all mandatory kernels |
+| 3 | 0.3 | Discovery via PCI topology, exclusive claim, metadata v1, state machine | two simulated cards kept separate; missing/duplicate members detected; locked aggregate on ambiguity |
+| 4 | 0.5 | Explicit initialisation, write path, flush/FUA, remove and error paths | fio verify and persistence tests passed virtually; fault injection without UAF/hangs; no silent errors |
+| 5 | 0.7 | Hardware: first read-only, then approved write tests; measure chunk sizes and tuning | verified capacity; fio verify error-free; throughput within a few percent of md-raid0 |
+| 6 | 0.9 | DKMS, signing, documentation; next LTS version into the mandatory matrix | install/upgrade/uninstall and recovery reproducible |
+| 7 | 1.0 | Release for confirmed models | all mandatory checks passed; known limitations documented |
 
-Optionale Arbeitspakete nach 1.0, jeweils eigenständig:
+Optional work packages after 1.0, each standalone:
 
-- **Variante B:** Mitglieder ohne öffentliche `sd`-Geräte, sofern der Spike aus Phase 1 einen tragfähigen Weg gezeigt hat.
+- **Variant B:** Members without public `sd` devices, provided the spike from phase 1 has shown a viable path.
 - **DISCARD/TRIM.**
-- **VCA-Kompatibilität (Forschung):** Originaltreiber legal beschaffen, Version/Lizenz/Hash dokumentieren, historisches Layout anhand von Images untersuchen, read-only Import separat validieren. Keine Abhängigkeit von proprietärem Code im Standardtreiber.
+- **VCA compatibility (research):** obtain the original driver legally, document version/license/hash, examine the historical layout on the basis of images, validate read-only import separately. No dependency on proprietary code in the standard driver.
 
-## 11. Build und Kernel-Kompatibilität
+## 11. Build and kernel compatibility
 
-Kernelmodule haben keine stabile interne ABI. "Für alle neueren Kernel" bedeutet hier: quellcodeportabel innerhalb eines definierten Fensters und auf jeder Pflichtversion getestet, nicht eine einzige `.ko` für alle.
+Kernel modules have no stable internal ABI. "For all newer kernels" here means: source-portable within a defined window and tested on every mandatory version, not a single `.ko` for all.
 
-**Kernel-Fenster:**
+**Kernel window:**
 
-| Rolle | Kernel | Begründung |
+| Role | Kernel | Rationale |
 |---|---|---|
-| Entwicklungsbasis | 7.0 (Ubuntu 7.0.0-44) | Zielsystem |
-| Untergrenze | 6.12 LTS | älteste LTS-Version mit der aktuellen Block-API (Annahme, im Spike prüfen); laut kernel.org bis Dezember 2028 gepflegt |
-| Pflichttest | 6.18 LTS | aktuellste LTS-Version; bis Dezember 2028 gepflegt |
-| Pflichttest ab Erscheinen | nächste LTS-Version | voraussichtlich 7.3; noch nicht offiziell benannt |
-| Frühwarnung | Mainline-rc | darf fehlschlagen; zeigt API-Brüche vor dem Release |
+| Development base | 7.0 (Ubuntu 7.0.0-44) | target system |
+| Lower bound | 6.12 LTS | oldest LTS version with the current block API (assumption, check in the spike); maintained until December 2028 according to kernel.org |
+| Mandatory test | 6.18 LTS | most recent LTS version; maintained until December 2028 |
+| Mandatory test once released | next LTS version | presumably 7.3; not yet officially named |
+| Early warning | mainline rc | may fail; shows API breaks before the release |
 
-Kernel unterhalb 6.12 werden nicht unterstützt. Die Untergrenze wird angehoben, wenn eine LTS-Version ihr Wartungsende erreicht.
+Kernels below 6.12 are not supported. The lower bound is raised when an LTS version reaches its end of maintenance.
 
-**Compat-Strategie:**
+**Compat strategy:**
 
-- Liste aller genutzten Kernel-Symbole in `docs/`; ausschließlich exportierte Symbole, so wenige wie möglich. Keine privaten Symbol-Hacks; fehlt ein Symbol, wird der Entwurf geändert.
-- Compile-Probes pro API-Bruch statt `LINUX_VERSION_CODE`-Vergleichen, weil Distributionskernel Backports enthalten. Wrapper liegen in `compat/`, der übrige Code bleibt frei von Versionsverzweigungen.
-- Bekannte Bruchstellen, die im Spike zu prüfen sind: Öffnen und Beanspruchen von Blockgeräten, `queue_limits`-API und Limit-Stacking, Anlegen des gendisk, Split-Helfer für BIOs.
+- List of all kernel symbols used in `docs/`; exported symbols only, as few as possible. No private symbol hacks; if a symbol is missing, the design is changed.
+- Compile probes per API break instead of `LINUX_VERSION_CODE` comparisons, because distribution kernels contain backports. Wrappers live in `compat/`, the rest of the code stays free of version branches.
+- Known breaking points to be checked in the spike: opening and claiming block devices, `queue_limits` API and limit stacking, creating the gendisk, split helpers for BIOs.
 
-**CI:** jeder Commit baut gegen alle Pflicht-Kernel mit GCC und Clang, `W=1`, sparse; Tests laufen mit KUnit sowie KASAN, lockdep und KCSAN.
+**CI:** every commit builds against all mandatory kernels with GCC and Clang, `W=1`, sparse; tests run with KUnit as well as KASAN, lockdep and KCSAN.
 
-Vorbereitende Befehle (installieren nur Entwicklungswerkzeuge, keine SSD-Änderung):
+Preparatory commands (install development tools only, no SSD change):
 
 ```bash
 sudo apt install build-essential git linux-headers-$(uname -r) dkms sparse
@@ -267,24 +267,24 @@ apt-cache show linux-modules-$(uname -r) | grep -E '^(Source|Version):'
 modinfo mvsas
 ```
 
-Geplanter Build nach Erstellung von Kbuild:
+Planned build after Kbuild has been created:
 
 ```bash
 make -C /lib/modules/$(uname -r)/build M="$PWD/driver" modules
 ```
 
-DKMS erst nach erfolgreicher Basisvalidierung; bei Secure Boot Modul korrekt signieren, Secure Boot nicht pauschal abschalten. Keine automatische Aktivierung eines Aggregats durch die Installation.
+DKMS only after successful basic validation; with Secure Boot, sign the module correctly, do not switch off Secure Boot wholesale. No automatic activation of an aggregate by the installation.
 
-## 12. Test- und Benchmarkplan
+## 12. Test and benchmark plan
 
-1. **Unit-Tests** für Mapping, Metadaten, Überläufe und Zustandsübergänge (KUnit).
-2. **Virtuelle Blockgeräte** (`null_blk`, Loop-Images) für Größen, Chunk-Grenzen, Split-Rückfallpfad, fehlerhafte und fehlende Mitglieder; `dm-flakey`/Fault-Injection für Teilfehler.
-3. **Topologie:** mehrere `scsi_debug`-Hosts simulieren zwei Karten, fehlende und doppelte Mitglieder. QEMU emuliert den Marvell 9485 nicht; virtuelle Tests prüfen die Aggregation und Discovery-Logik, nicht die Hardware.
-4. **Referenzvergleich** mit dm-striped und md-raid0 bei gleichem Chunk und gleichen Datenoffsets: bytegenaue Übereinstimmung auf Testimages, Durchsatzvergleich auf der Hardware.
-5. **Hardware:** zuerst lesend, dann freigegebene Schreibtests mit `fio` und Datenverifikation. Queue-Tiefen, Blockgröße, CPU-Auslastung, p50/p99-Latenz, Fehler und Temperatur protokollieren. Komprimierbare und schlecht komprimierbare Daten getrennt messen (SandForce).
-6. **Persistenz** nach kontrolliertem Neustart, Flush/FUA, Fehler- und Wiederanlaufverhalten. Power-loss-Tests nur auf entbehrlicher Hardware.
+1. **Unit tests** for mapping, metadata, overflows and state transitions (KUnit).
+2. **Virtual block devices** (`null_blk`, loop images) for sizes, chunk boundaries, split fallback path, faulty and missing members; `dm-flakey`/fault injection for partial failures.
+3. **Topology:** several `scsi_debug` hosts simulate two cards, missing and duplicate members. QEMU does not emulate the Marvell 9485; virtual tests check the aggregation and discovery logic, not the hardware.
+4. **Reference comparison** with dm-striped and md-raid0 at the same chunk and the same data offsets: byte-exact match on test images, throughput comparison on the hardware.
+5. **Hardware:** first read-only, then approved write tests with `fio` and data verification. Log queue depths, block size, CPU load, p50/p99 latency, errors and temperature. Measure compressible and poorly compressible data separately (SandForce).
+6. **Persistence** after a controlled restart, flush/FUA, error and restart behaviour. Power-loss tests only on expendable hardware.
 
-Beispiel für einen ausschließlich lesenden Benchmark auf einem später vorhandenen, validierten Aggregat:
+Example of a purely read-only benchmark on a validated aggregate that exists later:
 
 ```bash
 sudo fio --name=revo-read --filename=/dev/revo0 --readonly \
@@ -292,11 +292,11 @@ sudo fio --name=revo-read --filename=/dev/revo0 --readonly \
   --time_based=1 --runtime=30 --group_reporting
 ```
 
-**Akzeptanz:** null Datenintegritätsfehler im gesamten Pflicht-Testset, keine neuen Kernel-Warnungen oder Hänger, keine unerwarteten Schreibzugriffe. Leistungsziel ist Gleichstand mit md-raid0 innerhalb weniger Prozent; die konkrete Schwelle wird anhand der Baseline aus Phase 0 festgelegt. Kein versprochener Vorteil gegenüber NVMe oder Standard-RAID.
+**Acceptance:** zero data integrity errors in the entire mandatory test set, no new kernel warnings or hangs, no unexpected write accesses. The performance goal is parity with md-raid0 within a few percent; the concrete threshold is set on the basis of the baseline from phase 0. No promised advantage over NVMe or standard RAID.
 
-## 13. Nächster konkreter Arbeitsschritt – Phase 0, nur lesend
+## 13. Next concrete work step – phase 0, read-only
 
-**Inventar** auf dem vorhandenen Kubuntu-System:
+**Inventory** on the existing Kubuntu system:
 
 ```bash
 uname -r
@@ -312,11 +312,11 @@ ls -l /dev/disk/by-path/ | grep '06:00.0'
 cat /sys/bus/pci/devices/0000:06:00.0/reset_method 2>/dev/null || true
 ```
 
-Für jedes über die PCI-Elternschaft eindeutig als Revo-Mitglied identifizierte Gerät zusätzlich `sudo wipefs -n /dev/<mitglied>` und `sudo smartctl -x /dev/<mitglied>` ausführen (smartmontools ggf. installieren; ATA-Passthrough kann eingeschränkt sein). Keine pauschale Schleife über alle Festplatten. Seriennummern bei öffentlicher Weitergabe schwärzen, dabei eindeutige Zuordnung erhalten.
+For every device uniquely identified as a Revo member via the PCI parentage, additionally run `sudo wipefs -n /dev/<member>` and `sudo smartctl -x /dev/<member>` (install smartmontools if necessary; ATA passthrough may be restricted). No blanket loop over all hard disks. Redact serial numbers when passing them on publicly, while preserving the unique assignment.
 
-**Baseline**, erst nach eindeutiger Zuordnung der vier Mitglieder (hier `<m0>` bis `<m3>`):
+**Baseline**, only after the four members have been uniquely assigned (here `<m0>` to `<m3>`):
 
-1. Obergrenze ohne Aggregation: alle vier Mitglieder gleichzeitig lesen.
+1. Upper bound without aggregation: read all four members simultaneously.
 
 ```bash
 sudo fio --readonly --rw=read --direct=1 --ioengine=libaio --bs=1M \
@@ -325,33 +325,33 @@ sudo fio --readonly --rw=read --direct=1 --ioengine=libaio --bs=1M \
   --name=m2 --filename=/dev/<m2> --name=m3 --filename=/dev/<m3>
 ```
 
-2. Referenz mit Striping: dm-striped als read-only Mapping. `<laenge>` = 4 × (Mitgliedssektoren abgerundet auf ein Vielfaches von 256).
+2. Reference with striping: dm-striped as a read-only mapping. `<length>` = 4 × (member sectors rounded down to a multiple of 256).
 
 ```bash
 sudo dmsetup create revo-ref --readonly --table \
-  "0 <laenge> striped 4 256 /dev/<m0> 0 /dev/<m1> 0 /dev/<m2> 0 /dev/<m3> 0"
+  "0 <length> striped 4 256 /dev/<m0> 0 /dev/<m1> 0 /dev/<m2> 0 /dev/<m3> 0"
 sudo fio --name=ref-read --filename=/dev/mapper/revo-ref --readonly \
   --rw=read --direct=1 --ioengine=libaio --bs=1M --iodepth=16 \
   --time_based=1 --runtime=30 --group_reporting
 sudo dmsetup remove revo-ref
 ```
 
-Das Mapping schreibt nichts auf die Mitglieder. Die gelesenen Daten sind inhaltlich bedeutungslos, weil das alte Layout unbekannt ist; gemessen wird nur der Durchsatz. Den Befehl vor der Ausführung gegen die Gerätezuordnung prüfen.
+The mapping writes nothing to the members. The data read is meaningless in content, because the old layout is unknown; only the throughput is measured. Check the command against the device assignment before running it.
 
-3. Beide Läufe mit `perf` und `blktrace` begleiten, um den Engpass zu lokalisieren (Link, mvsas, NCQ, SSD).
+3. Accompany both runs with `perf` and `blktrace` to locate the bottleneck (link, mvsas, NCQ, SSD).
 
-**Definition of Done für Phase 0 und den ersten Coding-Schritt:** Inventar und Baseline dokumentiert; reproduzierbarer Quellen-Checkout der Pflicht-Kernel; nicht destruktives Inventarwerkzeug mit dynamischer PCI-Zuordnung; Tests für zwei Karten, fehlende Mitglieder und den Kapazitätswiderspruch. Erst dann das Skelett aus Phase 1 beginnen.
+**Definition of Done for phase 0 and the first coding step:** inventory and baseline documented; reproducible source checkout of the mandatory kernels; non-destructive inventory tool with dynamic PCI assignment; tests for two cards, missing members and the capacity contradiction. Only then begin the skeleton from phase 1.
 
-## 14. Offene Risiken und getroffene Annahmen
+## 14. Open risks and assumptions made
 
-- Alle Aussagen zu konkreten Kernel-APIs und deren Einführungsversionen sind ungeprüfte Arbeitsannahmen bis zum Spike; das betrifft auch die Untergrenze 6.12.
-- Die nächste LTS-Version ist noch nicht offiziell benannt; 7.3 ist eine Erwartung.
-- In Variante A bleiben die Mitglieder für root erreichbar; der Claim schützt nicht gegen nicht-exklusive Schreibzugriffe.
-- Variante B ist ungeprüft und erfordert voraussichtlich einen mvsas-Patch.
-- Der Engpass liegt vermutlich unterhalb des Moduls; reale Performance, IRQ-Verhalten von mvsas und NCQ-Tiefe sind nicht gemessen.
-- Gemeldete Kapazität ≠ gesicherte physische Kapazität; Seriennummern, Portidentität und Metadaten noch nicht geprüft. Die Erklärung des Kapazitätswiderspruchs ist eine Vermutung.
-- Ohne libblkid-Unterstützung erkennen fremde Werkzeuge die Mitglieder nicht als belegt.
-- Originale VCA-Spezifikation und Quellcode nicht verfügbar bzw. nicht nachgewiesen.
-- Externer Modulbuild, Secure Boot, Reset-Verhalten und Suspend/Resume sind ungeprüft.
-- Architektur, eigener Metadatenstandard und 128-KiB-Startwert sind Planungsentscheidungen, keine Eigenschaften der Originalsoftware.
-- Dieser Plan enthält keine fertige Treiberimplementierung und wurde nicht auf der Zielhardware ausgeführt.
+- All statements about concrete kernel APIs and the versions that introduced them are unverified working assumptions until the spike; this also applies to the lower bound 6.12.
+- The next LTS version has not yet been officially named; 7.3 is an expectation.
+- In variant A the members remain reachable for root; the claim does not protect against non-exclusive write accesses.
+- Variant B is unverified and presumably requires an mvsas patch.
+- The bottleneck presumably lies below the module; real performance, IRQ behaviour of mvsas and NCQ depth have not been measured.
+- Reported capacity ≠ established physical capacity; serial numbers, port identity and metadata not yet checked. The explanation of the capacity contradiction is a conjecture.
+- Without libblkid support, foreign tools do not recognise the members as in use.
+- Original VCA specification and source code not available or not proven.
+- External module build, Secure Boot, reset behaviour and suspend/resume are unverified.
+- Architecture, the own metadata standard and the 128 KiB starting value are planning decisions, not properties of the original software.
+- This plan contains no finished driver implementation and has not been run on the target hardware.

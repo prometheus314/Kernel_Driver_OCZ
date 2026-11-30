@@ -1,5 +1,7 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
+ * Copyright (C) 2026 Melowsyne Unipessoal Lda
+ *
  * OpenRevo - striping geometry and on-disk metadata ("OpenRevo v1").
  *
  * This file and revo_layout.c are free of block layer dependencies so that

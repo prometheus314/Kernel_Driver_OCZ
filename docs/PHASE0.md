@@ -1,159 +1,160 @@
-# Phase 0 – Inventar und Baseline
+# Phase 0 – Inventory and baseline
 
-Testsystem: Kubuntu 26.04, Kernel 7.0.0-44-generic, 24.11.2026.
-Alle Befehle dieses Abschnitts lesen nur. Seriennummern und WWNs sind als
-Kurz-Hash wiedergegeben (`revo-inventory --redact`); die Zuordnung bleibt
-eindeutig.
+Test system: Kubuntu 26.04, kernel 7.0.0-44-generic, 2026-11-24.
+All commands in this section are read-only. Serial numbers and WWNs are
+shown as short hashes (`revo-inventory --redact`); the mapping remains
+unambiguous.
 
 ## Status
 
-| Teil | Stand |
+| Part | Status |
 |---|---|
-| Inventar über sysfs (ohne root) | erledigt, Ergebnis unten |
-| Inventarwerkzeug mit dynamischer PCI-Zuordnung | `tools/revo-inventory`, 18 Tests |
-| Signaturen (`wipefs -n`) | erledigt: **md-RAID-Superblock auf allen vier Mitgliedern**, siehe unten |
-| Baseline (fio lesend, dm-striped read-only) | erster Lauf erledigt, Ergebnis unten; Ursache der Differenz offen |
-| SMART der Mitglieder | **offen** |
-| `perf`/`blktrace`-Analyse des Engpasses | **offen** |
+| Inventory via sysfs (without root) | done, result below |
+| Inventory tool with dynamic PCI mapping | `tools/revo-inventory`, 18 tests |
+| Signatures (`wipefs -n`) | done: **md RAID superblock on all four members**, see below |
+| Baseline (fio reading, dm-striped read-only) | first run done, result below; cause of the difference open |
+| SMART of the members | **open** |
+| `perf`/`blktrace` analysis of the bottleneck | **open** |
 
-## Signaturen (24.11.2026, `revo-inventory --signatures`)
+## Signatures (2026-11-24, `revo-inventory --signatures`)
 
-Alle vier Mitglieder tragen `linux_raid_member` bei Offset `0x1000`
-(md-Superblock Version 1.2), keine OpenRevo-Metadaten.
+All four members carry `linux_raid_member` at offset `0x1000`
+(md superblock version 1.2), no OpenRevo metadata.
 
-- Auf der Karte liegt also ein **früheres mdadm-Array**. Ob es noch Daten
-  enthält, die gebraucht werden, ist nicht bekannt und vor jedem Schreiben zu
-  klären.
-- Der md-1.2-Superblock liegt bei 4 KiB – **genau dort, wo OpenRevo seinen
-  primären Superblock schreibt.** Eine Initialisierung macht das md-Array
-  unzusammensetzbar. `revoctl init` sichert zwar das erste MiB jedes
-  Mitglieds, verweigert die Arbeit hier aber ohne `--overwrite-foreign`; der
-  Kernel verlangt dafür `confirm=ERASE-FOREIGN-METADATA` statt `ERASE`
-  (nach diesem Befund ergänzt, Test `t_foreign_metadata_guard`).
+- So there is an **earlier mdadm array** on the card. Whether it still
+  contains data that is needed is not known and has to be clarified before
+  any write.
+- The md 1.2 superblock is located at 4 KiB – **exactly where OpenRevo writes
+  its primary superblock.** An initialisation makes the md array impossible
+  to assemble. `revoctl init` does back up the first MiB of each member, but
+  refuses to work here without `--overwrite-foreign`; the kernel requires
+  `confirm=ERASE-FOREIGN-METADATA` instead of `ERASE` for this
+  (added after this finding, test `t_foreign_metadata_guard`).
 
-**Nachtrag 25.11.2026:** Das alte md-Array wurde auf Wunsch des Besitzers
-entfernt (`mdadm --zero-superblock` auf allen vier Mitgliedern, zuvor `md0`
-gestoppt und das Rest-Mapping des Baseline-Laufs entfernt). Kontrolle mit
-`revo-inventory --signatures`: `wipefs: (none)` auf allen vier Mitgliedern.
-Sicherung des jeweils ersten MiB vor dem Löschen: `~/revo-md-backup/`.
+**Addendum 2026-11-25:** The old md array was removed at the owner's request
+(`mdadm --zero-superblock` on all four members, after stopping `md0` and
+removing the leftover mapping of the baseline run). Check with
+`revo-inventory --signatures`: `wipefs: (none)` on all four members.
+Backup of the first MiB of each member before erasing: `~/revo-md-backup/`.
 
-## Baseline, erster Lauf (24.11.2026, `baseline-20261124-191413/`)
+## Baseline, first run (2026-11-24, `baseline-20261124-191413/`)
 
-fio lesend, `bs=1M`, `iodepth=16`, libaio, O_DIRECT, 30 s.
+fio reading, `bs=1M`, `iodepth=16`, libaio, O_DIRECT, 30 s.
 
-| Lauf | Durchsatz | Anmerkung |
+| Run | Throughput | Note |
 |---|---|---|
-| vier Mitglieder parallel (je ein Job) | 1074 MiB/s gesamt, ca. 268 MiB/s je Mitglied | alle vier bei 99,7 % Auslastung; mittlere Requestgröße 512 KiB (= `max_sectors_kb`) |
-| dm-striped, 128-KiB-Chunks, ein Job | 526 MiB/s | Latenz sehr gleichmäßig (30,3 ms ± 1 ms je 1-MiB-Request) |
+| four members in parallel (one job each) | 1074 MiB/s total, approx. 268 MiB/s per member | all four at 99.7 % utilisation; mean request size 512 KiB (= `max_sectors_kb`) |
+| dm-striped, 128 KiB chunks, one job | 526 MiB/s | latency very uniform (30.3 ms ± 1 ms per 1 MiB request) |
 
-Einordnung:
+Assessment:
 
-- Die Obergrenze von rund 1,07 GiB/s liegt deutlich unter den knapp 2 GB/s
-  des PCIe-Links. Der Engpass sitzt also unterhalb, bei den SSDs bzw. mvsas
-  (ein einziger Interrupt für die ganze Karte, `queue_depth` 32 je Mitglied).
-- Striping halbiert in dieser Messung den Durchsatz. Die beiden Läufe sind
-  aber nicht gleich belastet: parallel stehen je Mitglied 16 MiB aus (volle
-  NCQ-Tiefe), über das Stripe-Set insgesamt 16 MiB, also nur 4 MiB je
-  Mitglied. **Vermutung, nicht gemessen:** die geringere effektive
-  Queue-Tiefe je Mitglied erklärt die Differenz, nicht das Striping selbst.
-  `revo-baseline -m` variiert dafür Queue-Tiefe und Requestgröße auf beiden
-  Seiten.
-- Für das Ziel „Gleichstand mit md-raid0“ zählt der Vergleich bei gleicher
-  Last. Referenzwert bis auf Weiteres: 526 MiB/s bei `bs=1M`, `iodepth=16`.
-- Einstellungen der Mitglieder beim Lauf: Scheduler `mq-deadline`,
-  `nr_requests` 256, `read_ahead_kb` 256, Schreibcache an, kein FUA.
+- The upper limit of around 1.07 GiB/s is well below the just under 2 GB/s
+  of the PCIe link. The bottleneck is therefore below it, at the SSDs or
+  mvsas (a single interrupt for the whole card, `queue_depth` 32 per member).
+- Striping halves the throughput in this measurement. However, the two runs
+  are not loaded equally: in parallel, 16 MiB are outstanding per member
+  (full NCQ depth), across the stripe set 16 MiB in total, i.e. only 4 MiB
+  per member. **Assumption, not measured:** the lower effective queue depth
+  per member explains the difference, not the striping itself.
+  `revo-baseline -m` varies queue depth and request size on both sides for
+  this purpose.
+- For the goal of "parity with md-raid0", the comparison under equal load is
+  what counts. Reference value until further notice: 526 MiB/s at `bs=1M`,
+  `iodepth=16`.
+- Settings of the members during the run: scheduler `mq-deadline`,
+  `nr_requests` 256, `read_ahead_kb` 256, write cache on, no FUA.
 
-### Nachmessung 25.11.2026: Ursache der Differenz
+### Follow-up measurement 2026-11-25: cause of the difference
 
-Die Vermutung „Queue-Tiefe“ war falsch: `/dev/revo0` liefert mit
-`iodepth=64` ebenfalls 522 MiB/s. Entscheidend ist die Requestgröße an den
-Mitgliedern:
+The "queue depth" assumption was wrong: `/dev/revo0` also delivers
+522 MiB/s with `iodepth=64`. The decisive factor is the request size at the
+members:
 
-| vier Mitglieder parallel | Befehle/s (Karte) | Durchsatz |
+| four members in parallel | commands/s (card) | Throughput |
 |---|---|---|
-| `bs=1M` → 512-KiB-Requests | ca. 2100 | 1074 MiB/s |
+| `bs=1M` → 512 KiB requests | approx. 2100 | 1074 MiB/s |
 | `bs=128k`, `iodepth=32` | 4155 | 519 MiB/s |
 
-Die Karte braucht also rund 0,24 ms je 128-KiB-Befehl und 0,48 ms je
-512-KiB-Befehl (alle vier Mitglieder zusammen betrachtet): ein hoher fester
-Anteil je Befehl. Ein Stripe-Set mit 128-KiB-Chunks zerlegt große Zugriffe
-in 128-KiB-Befehle und landet deshalb bei rund 520 MiB/s – dm-striped und
-OpenRevo gleichermaßen. **Folgerung: 512 KiB als Chunk-Größe** (= 
-`max_sectors_kb` der Mitglieder) sollte sequenziell etwa 1 GiB/s erreichen;
-größere Chunks bringen nichts mehr.
+The card therefore needs around 0.24 ms per 128 KiB command and 0.48 ms per
+512 KiB command (all four members taken together): a high fixed share per
+command. A stripe set with 128 KiB chunks breaks large accesses up into
+128 KiB commands and therefore ends up at around 520 MiB/s – dm-striped and
+OpenRevo alike. **Conclusion: 512 KiB as the chunk size** (=
+`max_sectors_kb` of the members) should reach about 1 GiB/s sequentially;
+larger chunks yield nothing more.
 
-**Gemessen am 25.11.2026** nach Neuinitialisierung mit 512-KiB-Chunks:
-`/dev/revo0` liest mit `bs=1M`, `iodepth=16` **965 MiB/s** (vorher 526),
-das sind 90 % der parallelen Obergrenze von 1074 MiB/s. Abgleich mit den
-Mitgliedern (`revo-verify-read`) identisch. Empfehlung für diese Karte:
+**Measured on 2026-11-25** after re-initialisation with 512 KiB chunks:
+`/dev/revo0` reads **965 MiB/s** with `bs=1M`, `iodepth=16` (previously 526),
+which is 90 % of the parallel upper limit of 1074 MiB/s. Comparison with the
+members (`revo-verify-read`) identical. Recommendation for this card:
 `revoctl init --chunk-kib 512`.
 
-Schreibtest mit 512-KiB-Chunks (fio, crc32c-Verify, fehlerfrei, Abgleich mit
-den Mitgliedern identisch):
+Write test with 512 KiB chunks (fio, crc32c verify, error-free, comparison
+with the members identical):
 
-| Lauf | Schreiben | Rücklesen |
+| Run | Write | Read back |
 |---|---|---|
-| sequenziell, `bs=1M`, 8 GiB | 414 MiB/s (128 KiB: 403) | 774 MiB/s (128 KiB: 512) |
-| zufällig, `bs=4k`, `iodepth=32`, 1 GiB | 99 700 IOPS (in den Schreibcache) | 5526 IOPS |
+| sequential, `bs=1M`, 8 GiB | 414 MiB/s (128 KiB: 403) | 774 MiB/s (128 KiB: 512) |
+| random, `bs=4k`, `iodepth=32`, 1 GiB | 99,700 IOPS (into the write cache) | 5526 IOPS |
 
-Sequenzielles Schreiben hängt nicht an der Chunk-Größe. Auffällig sind die
-nur rund 5500 IOPS beim 4-KiB-Lesen: Das passt zur Obergrenze von einigen
-tausend Lesebefehlen pro Sekunde, die schon die Mitglieder-Messung zeigte.
-Gegenprobe (4-KiB-Zufallslesen, 20 s): direkt auf den vier Mitgliedern
-(je `iodepth=8`) 5572 IOPS, über `/dev/revo0` (`iodepth=32`) 5513 IOPS. Die
-Grenze liegt also unterhalb des Treibers (Karte, SSDs oder mvsas); der
-Treiber kostet hier rund 1 %. Woher die Grenze kommt, ist nicht untersucht
-(`perf`, `blktrace` offen).
+Sequential writing does not depend on the chunk size. What stands out are
+the only around 5500 IOPS for 4 KiB reads: this matches the upper limit of a
+few thousand read commands per second that the member measurement already
+showed. Cross-check (4 KiB random read, 20 s): directly on the four members
+(`iodepth=8` each) 5572 IOPS, via `/dev/revo0` (`iodepth=32`) 5513 IOPS. The
+limit is therefore below the driver (card, SSDs or mvsas); the driver costs
+around 1 % here. Where the limit comes from has not been investigated
+(`perf`, `blktrace` open).
 
-### Baseline mit Variation (25.11.2026, `baseline-20261125-093802/`)
+### Baseline with variation (2026-11-25, `baseline-20261125-093802/`)
 
-`revo-baseline -m`, vor dem ersten Laden des Moduls, nur lesend, je 30 s.
-Erst am 25.11. mittags ausgewertet (die Ausgabe lag im Projektordner).
+`revo-baseline -m`, before the module was loaded for the first time,
+read-only, 30 s each. Not evaluated until midday on 25 Nov (the output was
+in the project folder).
 
-| Lauf | Durchsatz |
+| Run | Throughput |
 |---|---|
-| Mitglieder parallel, `bs=1M`, je `iodepth=16` | 1073 MiB/s |
-| Mitglieder parallel, `bs=1M`, je `iodepth=4` | 1069 MiB/s |
-| Mitglieder parallel, `bs=512k`, je `iodepth=8` | 1073 MiB/s |
-| Mitglieder parallel, `bs=128k`, je `iodepth=32` | 530 MiB/s |
+| members in parallel, `bs=1M`, `iodepth=16` each | 1073 MiB/s |
+| members in parallel, `bs=1M`, `iodepth=4` each | 1069 MiB/s |
+| members in parallel, `bs=512k`, `iodepth=8` each | 1073 MiB/s |
+| members in parallel, `bs=128k`, `iodepth=32` each | 530 MiB/s |
 | dm-striped (128 KiB), `bs=1M`, `iodepth=16` | 527 MiB/s |
 | dm-striped (128 KiB), `bs=1M`, `iodepth=64` | **935 MiB/s** |
 | dm-striped (128 KiB), `bs=4M`, `iodepth=16` | 928 MiB/s |
 | dm-striped (128 KiB), `bs=512k`, `iodepth=64` | 739 MiB/s |
 | dm-striped (128 KiB), `bs=128k`, `iodepth=64` | 527 MiB/s |
 
-**Das korrigiert eine frühere Aussage.** dm-striped erreicht mit
-128-KiB-Chunks bei genügend ausstehenden Zugriffen 935 MiB/s; OpenRevo kam
-mit 128-KiB-Chunks und `iodepth=64` nur auf 522 MiB/s. „Gleichstand“ galt
-also nur bei `iodepth=16`. Wahrscheinliche Ursache (im Kernel-Quelltext
-nachgelesen, nicht gemessen): Bei dm-striped fasst der Scheduler der
-Mitglieder benachbarte 128-KiB-Stücke wieder zu 512-KiB-Befehlen zusammen,
-sobald sich die Warteschlange füllt. OpenRevo lässt den Block-Layer mit
-`bio_split_to_limits()` teilen; der markiert die Teilstücke mit
-`REQ_NOMERGE`, und die Markierung bleibt beim Weiterreichen an das Mitglied
-erhalten – das Zusammenfassen ist damit abgeschaltet. md-raid0 teilt mit
-`bio_submit_split_bioset()` ohne diese Markierung. Mit 512-KiB-Chunks ist
-das auf dieser Karte ohne Belang (ein Chunk ist schon ein voller Befehl).
+**This corrects an earlier statement.** dm-striped reaches 935 MiB/s with
+128 KiB chunks given enough outstanding accesses; OpenRevo only got to
+522 MiB/s with 128 KiB chunks and `iodepth=64`. "Parity" therefore only held
+at `iodepth=16`. Probable cause (read up in the kernel source, not
+measured): with dm-striped, the scheduler of the members merges adjacent
+128 KiB pieces back into 512 KiB commands as soon as the queue fills up.
+OpenRevo lets the block layer split with `bio_split_to_limits()`; that marks
+the pieces with `REQ_NOMERGE`, and the mark is retained when they are passed
+on to the member – merging is thereby switched off. md-raid0 splits with
+`bio_submit_split_bioset()` without this mark. With 512 KiB chunks this is
+irrelevant on this card (one chunk is already a full command).
 
-### Nebenwirkung des ersten Laufs (im Skript behoben)
+### Side effect of the first run (fixed in the script)
 
-Das Mapping begann bei Sektor 0 der Mitglieder und zeigte damit den
-md-Superblock von `sda` bei 4 KiB. udev/mdadm haben daraufhin `md0`
-(inaktiv) auf das Mapping gesetzt; das Entfernen des Mappings schlug deshalb
-still fehl. Geschrieben wurde nichts (Mapping read-only, md0 inaktiv).
-Aufräumen:
+The mapping started at sector 0 of the members and thus exposed the md
+superblock of `sda` at 4 KiB. udev/mdadm thereupon put `md0` (inactive) on
+top of the mapping; removing the mapping therefore failed silently. Nothing
+was written (mapping read-only, md0 inactive).
+Cleanup:
 
 ```bash
 sudo mdadm --stop /dev/md0
 sudo dmsetup remove revo-ref-157742
 ```
 
-Das Skript legt das Mapping jetzt wie OpenRevo ab 1 MiB an (keine alte
-Signatur sichtbar), meldet ein fehlgeschlagenes Entfernen laut und startet
-nicht, solange ein altes Mapping existiert. Die Zahl von 526 MiB/s stammt
-noch aus dem Lauf ab Sektor 0.
+The script now creates the mapping from 1 MiB onwards like OpenRevo (no old
+signature visible), reports a failed removal loudly and does not start as
+long as an old mapping exists. The figure of 526 MiB/s still comes from the
+run starting at sector 0.
 
-## Inventar
+## Inventory
 
 ```text
 Card 0000:06:00.0  [1b85:1041]  OCZ RevoDrive 3 X2 PCIe SSD 240 GB (Marvell SAS Controller) (rev 02)
@@ -167,66 +168,66 @@ Card 0000:06:00.0  [1b85:1041]  OCZ RevoDrive 3 X2 PCIe SSD 240 GB (Marvell SAS 
   reported capacity: 480136495104 bytes (447.2 GiB)
 ```
 
-Befunde gegenüber Abschnitt 2 des Plans:
+Findings compared with section 2 of the plan:
 
-- **Mitglieder eindeutig erkannt.** Vier Disks hängen unter
-  `0000:06:00.0/host6/port-6:N/end_device-6:N/…`. Vier verschiedene
-  Seriennummern und vier verschiedene WWNs: die Mitglieder sind als
-  unabhängige Geräte ausgewiesen.
-- **PHY-Nummern sind 0, 1, 4, 5** (nicht 0–3). Die Mitgliedsreihenfolge bei
-  der Initialisierung folgt der PHY-Nummer; auf dieser Karte ergibt das
-  dieselbe Reihenfolge wie die SCSI-Target-IDs.
-- **Keine Holder, keine Partitionen, nichts gemountet**; `/proc/mdstat` leer.
-- **Reset-Methoden:** `pm bus` (kein FLR) – damit ist die offene Frage aus
-  dem Plan beantwortet. Ein Reset wird vom Treiber nie ausgelöst.
-- **Kapazitätswiderspruch bestätigt:** Der PCI-Name sagt 240 GB, die Summe
-  der Mitglieder ist 480,1 GB. Das Werkzeug meldet das als Hinweis und leitet
-  die Kapazität ausschließlich aus den Mitgliedern ab. Ob die gemeldeten
-  4 × 120 GB physisch vorhanden sind, ist weiterhin **nicht verifiziert**
-  (dafür braucht es die freigegebenen Schreibtests aus Phase 5).
-- **DISCARD:** die Mitglieder melden Discard-Unterstützung
-  (Granularität 512 B, max. 2 GiB). Das Aggregat bietet es in 1.0 bewusst
-  nicht an.
-- Logische/physische Blockgröße 512/512.
-- Systemlaufwerk `nvme0n1` (Samsung 970 EVO Plus) hängt an `0000:09:00.0` und
-  wird von keinem Werkzeug dieses Projekts angefasst.
+- **Members identified unambiguously.** Four disks sit under
+  `0000:06:00.0/host6/port-6:N/end_device-6:N/…`. Four different serial
+  numbers and four different WWNs: the members are presented as independent
+  devices.
+- **PHY numbers are 0, 1, 4, 5** (not 0–3). The member order during
+  initialisation follows the PHY number; on this card that yields the same
+  order as the SCSI target IDs.
+- **No holders, no partitions, nothing mounted**; `/proc/mdstat` empty.
+- **Reset methods:** `pm bus` (no FLR) – this answers the open question from
+  the plan. A reset is never triggered by the driver.
+- **Capacity contradiction confirmed:** the PCI name says 240 GB, the sum of
+  the members is 480.1 GB. The tool reports this as a note and derives the
+  capacity exclusively from the members. Whether the reported 4 × 120 GB are
+  physically present is still **not verified** (that requires the approved
+  write tests from phase 5).
+- **DISCARD:** the members report discard support
+  (granularity 512 B, max. 2 GiB). The aggregate deliberately does not offer
+  it in 1.0.
+- Logical/physical block size 512/512.
+- System drive `nvme0n1` (Samsung 970 EVO Plus) is attached to
+  `0000:09:00.0` and is not touched by any tool of this project.
 
-Erwartete Geometrie nach einer Initialisierung mit 128-KiB-Chunks (durch den
-Layout-Test `revo_test_capacity_from_members` abgedeckt): 234 439 424 nutzbare
-Sektoren pro Mitglied, 937 757 696 Sektoren (447,2 GiB) gesamt.
+Expected geometry after an initialisation with 128 KiB chunks (covered by
+the layout test `revo_test_capacity_from_members`): 234,439,424 usable
+sectors per member, 937,757,696 sectors (447.2 GiB) in total.
 
-## Noch auszuführen (root, nur lesend)
+## Still to be run (root, read-only)
 
 ```bash
-# Details des alten md-Arrays (Level, Größe, Erstellungsdatum)
+# Details of the old md array (level, size, creation date)
 for d in sda sdb sdc sdd; do sudo mdadm --examine /dev/$d; done
 
-# SMART je Mitglied (ATA-Passthrough über mvsas kann eingeschränkt sein)
-for d in sda sdb sdc sdd; do sudo smartctl -x /dev/$d; done   # Namen vorher mit revo-inventory prüfen
+# SMART per member (ATA passthrough via mvsas may be limited)
+for d in sda sdb sdc sdd; do sudo smartctl -x /dev/$d; done   # check names with revo-inventory first
 
-# Baseline mit Variation von Queue-Tiefe und Requestgröße (ca. 5 Minuten)
+# Baseline with variation of queue depth and request size (approx. 5 minutes)
 sudo sh tools/revo-baseline -m -t 30
 ```
 
-`revo-baseline` nimmt die Mitglieder aus dem Inventar (keine festen
-Gerätenamen), verweigert die Arbeit bei Holdern, Partitionen oder
-unvollständiger Topologie und arbeitet ausschließlich mit `fio --readonly`
-und `dmsetup create --readonly`.
+`revo-baseline` takes the members from the inventory (no fixed device
+names), refuses to work if there are holders, partitions or an incomplete
+topology, and works exclusively with `fio --readonly` and
+`dmsetup create --readonly`.
 
-Für die Engpassanalyse dieselben Läufe mit `perf record -a -g -- sleep 30`
-bzw. `blktrace -d /dev/<mitglied> -w 30` begleiten. Erwartung laut Plan:
-PCIe 2.0 x4 begrenzt auf knapp 2 GB/s; wahrscheinlicher Engpass ist das
-Interrupt-/Queue-Modell von mvsas oder der SandForce-Controller. Erst die
-Messung entscheidet – und legt die Akzeptanzschwelle für Phase 5 fest
-(Gleichstand mit md-raid0 „innerhalb weniger Prozent“).
+For the bottleneck analysis, accompany the same runs with
+`perf record -a -g -- sleep 30` or `blktrace -d /dev/<member> -w 30`.
+Expectation according to the plan: PCIe 2.0 x4 limits to just under 2 GB/s;
+the probable bottleneck is the interrupt/queue model of mvsas or the
+SandForce controller. Only the measurement decides – and sets the acceptance
+threshold for phase 5 (parity with md-raid0 "within a few percent").
 
-## Backups vor jedem Schreibtest
+## Backups before every write test
 
-Vor Phase 5 (und vor `revoctl init` auf der echten Karte) Images aller vier
-Mitglieder auf ein separates Medium (4 × 112 GiB), z. B.:
+Before phase 5 (and before `revoctl init` on the real card), images of all
+four members onto a separate medium (4 × 112 GiB), e.g.:
 
 ```bash
-sudo dd if=/dev/<mitglied> of=/backup/revo-<phy>.img bs=4M status=progress conv=fsync
+sudo dd if=/dev/<member> of=/backup/revo-<phy>.img bs=4M status=progress conv=fsync
 ```
 
-Erst danach und nur mit ausdrücklicher Freigabe schreiben.
+Write only after that and only with explicit approval.
